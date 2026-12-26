@@ -43,6 +43,16 @@ def update(id,**values):
     with closing(db()) as c,c:
         c.execute("UPDATE jobs SET "+",".join(k+"=?" for k in values)+" WHERE id=?",(*values.values(),id))
 
+def manual_gps(latitude,longitude,seconds):
+    if not latitude.strip() and not longitude.strip(): return []
+    if not latitude.strip() or not longitude.strip() or not seconds.strip():
+        raise ValueError("Enter latitude, longitude and known video time")
+    try: lat,lon,t=map(float,(latitude,longitude,seconds))
+    except ValueError as exc: raise ValueError("GPS values must be numbers") from exc
+    if not all(map(math.isfinite,(lat,lon,t))) or not (-90<=lat<=90 and -180<=lon<=180 and t>=0):
+        raise ValueError("GPS coordinates or video time out of range")
+    return [[t,lat,lon]]
+
 def parse_gps(raw,name,start):
     pts=[]
     def add(t,lat,lon):
@@ -81,24 +91,33 @@ def health(): return {"status":"ok","models":model_status()}
 @app.get("/api/jobs")
 def history():
     with closing(db()) as c:
-        rows=c.execute("SELECT id,filename,camera,status,progress,stage,error,created FROM jobs ORDER BY created DESC").fetchall()
-    return [dict(r) for r in rows]
+        rows=c.execute("SELECT id,filename,camera,status,progress,stage,error,created,metadata FROM jobs ORDER BY created DESC").fetchall()
+    return [{**dict(r),"metadata":json.loads(r["metadata"]) if r["metadata"] else {}} for r in rows]
 
 @app.post("/api/jobs",status_code=201)
 async def upload(video:UploadFile=File(...),camera:str=Form(...),bus_id:str=Form(""),
-                 route:str=Form(""),start_time:str=Form(""),gps:UploadFile|None=File(None)):
+                 route:str=Form(""),start_time:str=Form(""),gps:UploadFile|None=File(None),
+                 latitude:str=Form(""),longitude:str=Form(""),gps_seconds:str=Form("0")):
     filename=Path(video.filename or "").name
     ext=Path(filename).suffix.lower()
     if ext not in (".mp4",".mov",".avi",".mkv"): raise HTTPException(400,"Choose MP4, MOV, AVI or MKV")
     if camera not in ("Road","Driver"): raise HTTPException(400,"Choose Road or Driver")
     if len(bus_id)>200 or len(route)>200: raise HTTPException(400,"Metadata too long")
+    gps_source="Not provided"; manual=None
+    if gps and (latitude.strip() or longitude.strip()): raise HTTPException(400,"Choose a GPS file or manual coordinates, not both")
     if gps:
         try:
             raw=await gps.read(5*1024*1024+1)
             if len(raw)>5*1024*1024: raise ValueError("GPS file exceeds 5 MB")
             pts=parse_gps(raw,gps.filename or "",start_time)
+            gps_source="Synchronized "+Path(gps.filename or "").suffix.upper().lstrip(".")+" file"
         except Exception as exc: raise HTTPException(400,"GPS: "+str(exc)) from exc
-    else: pts=[]
+    else:
+        try: pts=manual_gps(latitude,longitude,gps_seconds)
+        except ValueError as exc: raise HTTPException(400,"GPS: "+str(exc)) from exc
+        if pts:
+            gps_source="Manually supplied timed point (unverified)"
+            manual={"seconds":pts[0][0],"lat":pts[0][1],"lon":pts[0][2]}
     id=uuid.uuid4().hex; folder=ROOT/id; folder.mkdir()
     path=folder/("input"+ext); size=0
     try:
@@ -108,9 +127,10 @@ async def upload(video:UploadFile=File(...),camera:str=Form(...),bus_id:str=Form
                 if size>LIMIT: raise HTTPException(413,"Maximum video size is 500 MB")
                 f.write(chunk)
         cap=cv2.VideoCapture(str(path))
-        ok,frame=cap.read(); cap.release()
+        ok,frame=cap.read(); fps=cap.get(cv2.CAP_PROP_FPS); frame_count=cap.get(cv2.CAP_PROP_FRAME_COUNT); cap.release()
         if not ok: raise HTTPException(400,"Video is empty, corrupt or uses an unsupported codec")
-        meta={"bus_id":bus_id,"route":route,"start_time":start_time,"bytes":size,"input":path.name}
+        if manual and fps>0 and frame_count>0 and manual["seconds"]>=frame_count/fps: raise HTTPException(400,"GPS video time is outside the video duration")
+        meta={"bus_id":bus_id.strip().upper(),"route":route.strip(),"start_time":start_time,"bytes":size,"input":path.name,"gps_source":gps_source,"manual_gps":manual}
         with closing(db()) as c,c:
             c.execute("INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?,?,?,?)",(id,filename,camera,json.dumps(meta),json.dumps(pts),
                 "uploaded",0,"Ready to analyse",None,datetime.now(timezone.utc).isoformat(),None))
@@ -251,10 +271,14 @@ def snapshot(id:str,index:int):
 @app.get("/api/jobs/{id}/csv")
 def export_csv(id:str):
     job=finished(id); buf=io.StringIO(); w=csv.writer(buf)
-    w.writerow(["type","confidence","severity","video_seconds","latitude","longitude","depth_cm"])
+    meta=job["metadata"] or {}
+    def safe_cell(value):
+        value=str(value or "")
+        return "'"+value if value.lstrip().startswith(("=","+","-","@")) else value
+    w.writerow(["type","confidence","severity","video_seconds","latitude","longitude","depth_cm","bus_registration","route","gps_source","video_start"])
     for e in job["result"]["events"]:
         gps=e["gps"] or {}
-        w.writerow([e["type"],e["confidence"],e["severity"],e["time"],gps.get("lat"),gps.get("lon"),e["depth_cm"]])
+        w.writerow([e["type"],e["confidence"],e["severity"],e["time"],gps.get("lat"),gps.get("lon"),e["depth_cm"],safe_cell(meta.get("bus_id")),safe_cell(meta.get("route")),meta.get("gps_source","Not recorded"),safe_cell(meta.get("start_time"))])
     return StreamingResponse(iter([buf.getvalue()]),media_type="text/csv",headers={"Content-Disposition":"attachment; filename=netra-events.csv"})
 
 @app.get("/api/jobs/{id}/pdf")
@@ -270,13 +294,20 @@ def export_pdf(id:str):
             c.drawString(35,y,s[pos:pos+95]); y-=15
     line("NETRA AI | Analysis report")
     line("File: "+job["filename"]); line("Camera: "+job["camera"])
+    meta=job["metadata"] or {}
+    line("Bus registration: "+(meta.get("bus_id") or "Not provided"))
+    line("Route: "+(meta.get("route") or "Not provided"))
+    line("Video start: "+(meta.get("start_time") or "Not provided"))
+    line("GPS source: "+meta.get("gps_source","Not recorded"))
+    point=meta.get("manual_gps")
+    if point: line(f'Supplied point at {point["seconds"]}s: Latitude {point["lat"]:.6f}, Longitude {point["lon"]:.6f}')
     line("ID: "+id); line("Recorded events: "+str(len(r["events"])))
     line("Frames sampled: "+str(r["sampled_frames"]))
     for name,state in r["models"].items(): line(name+": "+state)
     for warning in r["warnings"]: line(warning)
     for e in r["events"]:
         line(f'{e["time"]:.2f}s | {e["type"]} | score {e["confidence"]} | {e["severity"]}')
-        line(str(e["gps"]) if e["gps"] else "Location not available")
+        line(f'Latitude {e["gps"]["lat"]:.6f}, Longitude {e["gps"]["lon"]:.6f}' if e["gps"] else "Location not available")
     c.save(); return StreamingResponse(iter([buf.getvalue()]),media_type="application/pdf",
       headers={"Content-Disposition":"attachment; filename=netra-report.pdf"})
 
