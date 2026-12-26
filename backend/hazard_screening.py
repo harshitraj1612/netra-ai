@@ -66,4 +66,4 @@ class HazardScreening:
             outputs=self.model(**inputs)
         r=self.processor.post_process_grounded_object_detection(
             outputs,inputs.input_ids,threshold=.35,text_threshold=.25,target_sizes=[(h,w)])[0]
-        return select_events(r["text_labels"],r["scores"].tolist(),r["boxes"].tolist(),self.prompts,w,h)
+        return select_events(r.get("text_labels",r.get("labels",[])),r["scores"].tolist(),r["boxes"].tolist(),self.prompts,w,h)
