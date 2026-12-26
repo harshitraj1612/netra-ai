@@ -19,7 +19,7 @@ jobs:
       - name: Build and start services without weights
         run: docker compose up -d --build --wait
       - name: GPS unit tests
-        run: docker compose exec -T backend python -m unittest -v test_gps test_road_damage test_hazard_screening
+        run: docker compose exec -T backend python -m unittest -v test_gps test_road_damage test_hazard_screening test_live_hazards
       - name: Missing-model upload and export smoke test
         run: |
           python -m pip install requests
@@ -45,7 +45,10 @@ jobs:
           python backend/live_smoke.py /tmp/traffic.mp4
           python backend/live_tracking_smoke.py /tmp/traffic.mp4
       - name: Browser live preview and measured baseline comparison
-        run: python backend/live_browser_smoke.py /tmp/traffic.mp4
+        run: |
+          python backend/live_browser_smoke.py /tmp/traffic.mp4
+          python backend/live_hazard_ui_smoke.py /tmp/traffic.mp4
+          python backend/live_hazard_browser.py /tmp/traffic.mp4
       - name: Cattle clip and event snapshot (CC0)
         run: |
           curl -fL --retry 3 --user-agent "NetraAIIntegration/1.0 (public CC0 smoke test; github.com/harshitraj1612/netra-ai)" 'https://commons.wikimedia.org/wiki/Special:FilePath/Cow_in_Cantabria.webm' -o /tmp/cattle.webm
@@ -72,7 +75,7 @@ jobs:
       - name: Build native ARM64 backend and frontend
         run: docker compose up -d --build --wait
       - name: GPS and road decoding unit tests
-        run: docker compose exec -T backend python -m unittest -v test_gps test_road_damage test_hazard_screening
+        run: docker compose exec -T backend python -m unittest -v test_gps test_road_damage test_hazard_screening test_live_hazards
       - name: Verify downloadable models on ARM64
         run: bash scripts/repair-models.sh --accept-yolo-license --road-damage
       - name: Verify extended hazard inference on ARM64

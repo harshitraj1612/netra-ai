@@ -28,7 +28,7 @@ export function createHazardLane(lane:HazardLane,video:HTMLVideoElement,camera:'
  const observed=acceptTracks(store,boxes,now,p.seq,confidence,keep);
  if(observed!==null){lastAccepted=p.at;state.status='Screening active';onResult(names(observed))}
  }catch(e){stopError(String(e))}};
- ws.onerror=()=>stopError('Hazard connection unavailable');ws.onclose=()=>{if(active&&ready)stopError('Disconnected — restart detection')};
+ ws.onerror=()=>stopError('Hazard connection unavailable');ws.onclose=()=>{if(active&&(ready||state.status==='Connecting'))stopError('Disconnected — restart detection')};
  }catch(e){stopError(String(e))}
  function tick(now:number){
  if(!active||!ready||video.paused||video.seeking||video.ended||video.readyState<2||!video.videoWidth)return;

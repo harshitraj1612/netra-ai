@@ -10,6 +10,8 @@ with sync_playwright() as p:
     expect(page.get_by_role("heading",name="Real-time object preview")).to_be_visible()
     page.locator(".live-panel input[type=file]").set_input_files(sys.argv[1])
     page.get_by_text("Detection & viewing settings",exact=True).click()
+    page.get_by_label("Potholes & road cracks",exact=True).uncheck()
+    page.get_by_label("Extended hazard screening",exact=True).uncheck()
     page.get_by_text("Performance details & export",exact=True).click()
     for size in ("640","320"):
         page.get_by_label("Model size",exact=True).select_option(size)
