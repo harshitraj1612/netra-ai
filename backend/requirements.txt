@@ -4,7 +4,8 @@ python-multipart==0.0.20
 opencv-python==4.11.0.86
 numpy==1.26.4
 ultralytics==8.3.120
-mediapipe==0.10.21
+mediapipe==0.10.21; platform_machine != 'aarch64'
+mediapipe==1.0.0; platform_machine == 'aarch64'
 reportlab==4.4.0
 defusedxml==0.7.1
 requests==2.32.4
