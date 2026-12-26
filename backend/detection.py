@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import cv2
 import numpy as np
+from hazard_screening import MODEL_NAME, MODEL_FILE, CUSTOM
 
 MODELS = Path(os.getenv("MODEL_DIR", "models"))
 ROAD = {"pothole":"pothole.pt", "waterlogging":"waterlogging.pt",
@@ -13,7 +14,7 @@ ROAD = {"pothole":"pothole.pt", "waterlogging":"waterlogging.pt",
 VEHICLES = {"car", "truck", "bus", "motorcycle", "bicycle"}
 WEIGHTS = {"COCO vehicles and cattle":"yolo11n.pt", **ROAD,
            "Road damage (pothole & crack)":"road-damage.onnx",
-           "Driver facial landmarks":"face_landmarker.task", "Phone use":"phone-use.pt"}
+           "Driver facial landmarks":"face_landmarker.task", "Phone use":"phone-use.pt", MODEL_NAME:MODEL_FILE}
 
 def fingerprint(file):
     try:
@@ -46,6 +47,8 @@ class Detector:
         self.status = {}
         self.face = None
         self.road_damage = None
+        self.hazard = None
+        self.hazard_time = -1e9
         self.eye_start = self.mouth_start = None
         specs = ({"COCO vehicles and cattle":"yolo11n.pt", **ROAD}
                  if camera=="Road" else {"Phone use":"phone-use.pt"})
@@ -75,6 +78,14 @@ class Detector:
                 except Exception as exc:
                     self.status["Road damage (pothole & crack)"]="Model error: "+str(exc)[:250]
             else: self.status["Road damage (pothole & crack)"]="Model not installed"
+        if (MODELS/MODEL_FILE).is_file():
+            try:
+                from hazard_screening import HazardScreening
+                self.hazard=HazardScreening(MODELS/"grounding-dino",camera)
+                self.status[MODEL_NAME]="Loaded"
+            except Exception as exc:
+                self.status[MODEL_NAME]="Model error: "+str(exc)[:250]
+        else: self.status[MODEL_NAME]="Model not installed"
         if camera=="Driver":
             path=MODELS/"face_landmarker.task"
             if not path.is_file():
@@ -115,9 +126,17 @@ class Detector:
                     continue
                 detections.append({"type":label,"confidence":float(b.conf.item()),
                     "box":[int(x) for x in b.xyxy[0].tolist()],
-                    "severity":"Review", "depth_cm":None})
+                    "severity":"Review", "depth_cm":None,"source":name})
         if self.road_damage:
             detections.extend(e for e in self.road_damage.infer(frame) if e["type"]!="pothole" or not any(name=="pothole" for name,_ in self.models))
+        # Heavy zero-shot screening is limited to one sample every two video seconds.
+        if self.hazard and t-self.hazard_time>=2:
+            self.hazard_time=t
+            loaded={name for name,_ in self.models}
+            candidates=self.hazard.infer(frame)
+            detections.extend(e for e in candidates
+                if CUSTOM.get(e["type"]) not in loaded
+                and not (e["type"]=="possible cattle" and any(q["type"]=="cattle" for q in detections)))
         if self.face:
             h,w=frame.shape[:2]
             image=self.mp.Image(image_format=self.mp.ImageFormat.SRGB,

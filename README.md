@@ -45,3 +45,6 @@ Enter a bus registration number and route before selecting videos; these default
 
 ### One-command model repair (host)
 After reviewing MODEL_SETUP.md, finish current jobs and run `bash scripts/update-netra.sh --accept-yolo-license --road-damage`. This checks container health, installs base models with fallback network paths and the optional experimental third-party ONNX model, then records actual local inference status. It never deletes volumes. Native ARM64 CI checks the Apple Silicon Linux container architecture separately from x86_64.
+
+### Extended hazard model
+After base model setup, rebuild and run `bash scripts/install-hazards.sh` for local experimental Grounding DINO hazard screening. See MODEL_SETUP.md for limitations and model terms. The installer uses a pinned upstream revision, verifies actual inference on both camera types, and does not remove the persistent data volume.

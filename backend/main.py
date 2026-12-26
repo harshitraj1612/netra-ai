@@ -239,6 +239,7 @@ def analyse(id):
             "duration":i/fps,"mean_vehicles_per_sample":sum(counts)/len(counts) if counts else None,
             "peak_vehicles":max(counts) if counts else None,"counts":dict(Counter(e["type"] for e in events)),
             "warnings":["Confidence is a model score, not measured accuracy. Severity needs human review.",
+              "Grounding DINO possible hazards are experimental visual candidates sampled every two seconds; they are not confirmed damage, driver behavior or stray animals.",
               "Physical pothole depth requires calibrated stereo/depth data; no estimate produced.",
               "Driver landmarks are unvalidated screening heuristics, not diagnosis or proof.",
               "Events are sampled observations, not unique tracked incidents. Audio is not retained."]}
@@ -275,10 +276,10 @@ def export_csv(id:str):
     def safe_cell(value):
         value=str(value or "")
         return "'"+value if value.lstrip().startswith(("=","+","-","@")) else value
-    w.writerow(["type","confidence","severity","video_seconds","latitude","longitude","depth_cm","bus_registration","route","gps_source","video_start"])
+    w.writerow(["type","confidence","severity","video_seconds","latitude","longitude","depth_cm","bus_registration","route","gps_source","video_start","detector_source"])
     for e in job["result"]["events"]:
         gps=e["gps"] or {}
-        w.writerow([e["type"],e["confidence"],e["severity"],e["time"],gps.get("lat"),gps.get("lon"),e["depth_cm"],safe_cell(meta.get("bus_id")),safe_cell(meta.get("route")),meta.get("gps_source","Not recorded"),safe_cell(meta.get("start_time"))])
+        w.writerow([e["type"],e["confidence"],e["severity"],e["time"],gps.get("lat"),gps.get("lon"),e["depth_cm"],safe_cell(meta.get("bus_id")),safe_cell(meta.get("route")),meta.get("gps_source","Not recorded"),safe_cell(meta.get("start_time")),e.get("source","")])
     return StreamingResponse(iter([buf.getvalue()]),media_type="text/csv",headers={"Content-Disposition":"attachment; filename=netra-events.csv"})
 
 @app.get("/api/jobs/{id}/pdf")
@@ -307,6 +308,7 @@ def export_pdf(id:str):
     for warning in r["warnings"]: line(warning)
     for e in r["events"]:
         line(f'{e["time"]:.2f}s | {e["type"]} | score {e["confidence"]} | {e["severity"]}')
+        if e.get("source"): line("Detector: "+e["source"])
         line(f'Latitude {e["gps"]["lat"]:.6f}, Longitude {e["gps"]["lon"]:.6f}' if e["gps"] else "Location not available")
     c.save(); return StreamingResponse(iter([buf.getvalue()]),media_type="application/pdf",
       headers={"Content-Disposition":"attachment; filename=netra-report.pdf"})
