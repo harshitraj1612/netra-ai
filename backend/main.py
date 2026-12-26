@@ -279,3 +279,19 @@ def export_pdf(id:str):
         line(str(e["gps"]) if e["gps"] else "Location not available")
     c.save(); return StreamingResponse(iter([buf.getvalue()]),media_type="application/pdf",
       headers={"Content-Disposition":"attachment; filename=netra-report.pdf"})
+
+@app.get("/api/jobs/{id}/preview")
+def preview(id:str):
+    job=get(id); folder=ROOT/id; dst=folder/"preview.mp4"
+    if not dst.exists():
+        tmp=folder/("preview-"+uuid.uuid4().hex+".mp4")
+        try:
+            subprocess.run(["ffmpeg","-nostdin","-y","-loglevel","error","-i",str(folder/job["metadata"]["input"]),
+              "-t","20","-vf","scale=trunc(iw/2)*2:trunc(ih/2)*2","-an","-c:v","libx264","-preset","ultrafast",
+              "-pix_fmt","yuv420p","-movflags","+faststart",str(tmp)],check=True,timeout=120)
+            tmp.replace(dst)
+        except (subprocess.SubprocessError,OSError) as exc:
+            raise HTTPException(422,"Unable to generate browser-compatible preview") from exc
+        finally:
+            tmp.unlink(missing_ok=True)
+    return FileResponse(dst,media_type="video/mp4")

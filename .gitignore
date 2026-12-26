@@ -1,3 +1,10 @@
 node_modules/
 .next/
-*.tsbuildinfo
+out/
+__pycache__/
+*.pyc
+data/
+models/
+*.pt
+*.task
+.env
