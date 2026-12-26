@@ -42,8 +42,8 @@ class RoadDamage:
         if len(inputs)!=1 or list(inputs[0].shape)!=[1,3,640,640] or inputs[0].type!="tensor(float)":
             raise ValueError("Unexpected road model input format")
         self.input=inputs[0].name
-    def infer(self,frame):
+    def infer(self,frame,threshold=.45):
         h,w=frame.shape[:2]
         rgb=cv2.cvtColor(cv2.resize(frame,(640,640)),cv2.COLOR_BGR2RGB)
         blob=np.ascontiguousarray(rgb.transpose(2,0,1)[None],dtype=np.float32)/255
-        return decode(self.session.run(None,{self.input:blob})[0],w,h)
+        return decode(self.session.run(None,{self.input:blob})[0],w,h,threshold)
