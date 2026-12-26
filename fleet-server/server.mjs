@@ -74,10 +74,10 @@ function closeView(key){const v=views.get(key);if(!v)return;views.delete(key);sa
 wss.on('connection',(ws,req)=>{
  clients.add(ws);ws.alive=true;ws.on('pong',()=>ws.alive=true);
  const timeout=setTimeout(()=>{if(!ws.role)ws.close(1008,'Authentication required')},5000);
- let processing=false,lastHeartbeat=0;
- ws.on('message',async raw=>{
-  if(processing){ws.close(1008,'Too many simultaneous messages');return}processing=true;
-  try{
+ let queue=Promise.resolve(),queued=0,lastHeartbeat=0;
+ ws.on('message',raw=>{
+  if(++queued>64){ws.close(1008,'Message limit exceeded');return}
+  queue=queue.then(async()=>{if(ws.readyState!==WebSocket.OPEN)return;try{
    const d=JSON.parse(raw.toString());
    if(!ws.role){
     if(d.type==='command'&&await admin(req)){ws.role='command';ws.session=hash(cookie(req));safe(ws,{type:'ready',role:ws.role})}
@@ -99,7 +99,7 @@ wss.on('connection',(ws,req)=>{
     if(d.type==='end')closeView(d.peer);
     else if(d.type==='signal'&&d.signal&&typeof d.signal==='object')safe(v.viewer===ws?v.device:v.viewer,{type:'signal',peer:d.peer,signal:d.signal});
    }
-  }catch(e){console.error('Fleet socket error',e.code||e.message);safe(ws,{type:'error',message:'Message rejected'})}finally{processing=false}
+  }catch(e){console.error('Fleet socket error',e.code||e.message);safe(ws,{type:'error',message:'Message rejected'})}finally{queued--}}).catch(()=>{ws.close(1011,'Message processing failed')});
  });
  ws.on('close',()=>{clearTimeout(timeout);clients.delete(ws);if(ws.vehicle&&devices.get(ws.vehicle)===ws){devices.delete(ws.vehicle);void pool.query("UPDATE fleet_vehicles SET last_seen=LEAST(last_seen,now()-interval '21 seconds') WHERE id=$1",[ws.vehicle]).then(()=>broadcast({type:'changed'})).catch(()=>{})}for(const [k,v] of views)if(v.viewer===ws||v.device===ws)closeView(k)});
 });

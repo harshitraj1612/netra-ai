@@ -20,3 +20,6 @@ torchvision==0.22.1
 
 # Uvicorn WebSocket transport
 websockets==15.0.1
+
+# ByteTrack association (native wheels on supported platforms)
+lap==0.5.12
