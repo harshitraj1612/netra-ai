@@ -6,7 +6,7 @@ self.onmessage=async({data})=>{
   const scale=Math.min(1,size/Math.max(bitmap.width,bitmap.height));
   const w=Math.max(1,Math.round(bitmap.width*scale)),h=Math.max(1,Math.round(bitmap.height*scale));
   if(!canvas)canvas=new OffscreenCanvas(w,h);
-  canvas.width=w;canvas.height=h;
+  if(canvas.width!==w)canvas.width=w;if(canvas.height!==h)canvas.height=h;
   const ctx=canvas.getContext('2d',{alpha:false});
   if(!ctx)throw Error('Canvas unavailable');
   ctx.drawImage(bitmap,0,0,w,h);

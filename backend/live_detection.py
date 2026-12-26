@@ -55,7 +55,8 @@ def tracker_instance():
         def reset_id(): pass
     return SessionTracker(args,frame_rate=30)
 
-def detect(raw,size,path=MODEL,tracker=None,confidence=.4,overlap=.7):
+def detect(raw,size,path=MODEL,tracker=None,confidence=.4,overlap=.7,keep_confidence=None):
+    floor=confidence if keep_confidence is None else min(confidence,keep_confidence)
     if not 0<len(raw)<=1024*1024: raise ValueError("Invalid JPEG size")
     start=ms()
     frame=cv2.imdecode(np.frombuffer(raw,dtype=np.uint8),cv2.IMREAD_COLOR)
@@ -63,7 +64,7 @@ def detect(raw,size,path=MODEL,tracker=None,confidence=.4,overlap=.7):
     decode=ms()-start
     y,device=model(path)
     h,w=frame.shape[:2]
-    result=y.predict(frame,imgsz=size,device=device,conf=min(.1,confidence) if tracker else confidence,iou=overlap,max_det=60,verbose=False)[0]
+    result=y.predict(frame,imgsz=size,device=device,conf=min(.1,floor) if tracker else floor,iou=overlap,max_det=60,verbose=False)[0]
     boxes=[]
     track_start=ms()
     # BYTETracker is per connection, never shared across cameras. Raw boxes may
@@ -76,7 +77,7 @@ def detect(raw,size,path=MODEL,tracker=None,confidence=.4,overlap=.7):
     tracking=ms()-track_start
     for index,b in enumerate(result.boxes):
         label=result.names[int(b.cls.item())];score=float(b.conf.item())
-        if label not in LABELS or score<confidence: continue
+        if label not in LABELS or score<floor: continue
         coords=b.xyxy[0].tolist()
         box=[max(0,min(1,v/scale)) for v,scale in zip(coords,(w,h,w,h))]
         boxes.append({"label":"cattle" if label=="cow" else label,"score":score,"box":box,"trackId":ids.get(index)})
@@ -90,11 +91,11 @@ def initialize(path,tracking):
         _,device=model(path)
         return device,tracker_instance() if tracking else None
 
-def try_detect(raw,size,path,tracker,confidence,overlap):
+def try_detect(raw,size,path,tracker,confidence,overlap,keep_confidence):
     # No inference queue across devices either: a busy engine drops this frame.
     if not _guard.acquire(blocking=False):
         return {"type":"busy"}
-    try: return detect(raw,size,path,tracker,confidence,overlap)
+    try: return detect(raw,size,path,tracker,confidence,overlap,keep_confidence)
     finally: _guard.release()
 
 @router.websocket("/api/live")
@@ -106,12 +107,13 @@ async def live(ws:WebSocket):
     try:
         size=int(ws.query_params.get("size","320"))
         confidence=float(ws.query_params.get("confidence",".4"))
+        keep_confidence=float(ws.query_params.get("keep_confidence",str(confidence)))
         overlap=float(ws.query_params.get("iou",".7"))
     except ValueError:
-        size=0;confidence=overlap=0
+        size=0;confidence=overlap=keep_confidence=0
     variant=ws.query_params.get("model","nano")
     tracking=ws.query_params.get("track","0")=="1"
-    if size not in SIZES or variant not in ("nano","small") or not (.1<=confidence<=.95 and .1<=overlap<=.95):
+    if size not in SIZES or variant not in ("nano","small") or not (.1<=keep_confidence<=confidence<=.95 and .1<=overlap<=.95):
         await ws.close(code=1008);return
     await ws.accept()
     if not _sessions.acquire(blocking=False):
@@ -124,9 +126,12 @@ async def live(ws:WebSocket):
         start=ms()
         device,tracker=await asyncio.to_thread(initialize,path,tracking)
         await ws.send_json({"type":"ready","device":device,"size":size,"model":variant,"tracking":tracking,"load_ms":ms()-start})
+        seq=0
         while True:
             raw=await asyncio.wait_for(ws.receive_bytes(),timeout=60)
-            result=await asyncio.to_thread(try_detect,raw,size,path,tracker,confidence,overlap)
+            seq+=1
+            result=await asyncio.to_thread(try_detect,raw,size,path,tracker,confidence,overlap,keep_confidence)
+            result['seq']=seq
             await ws.send_json(result)
     except (WebSocketDisconnect,asyncio.TimeoutError):
         pass
