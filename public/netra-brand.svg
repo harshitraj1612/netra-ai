@@ -1,15 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 152" role="img" aria-labelledby="title">
 <title id="title">NETRA — connected road safety</title>
-<defs><linearGradient id="accent" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#9aeaff"/><stop offset="1" stop-color="#36bce2"/></linearGradient></defs>
+<defs><linearGradient id="accent" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#A7F3D0"/><stop offset="1" stop-color="#2DD4BF"/></linearGradient></defs>
 <g fill="none" stroke="url(#accent)" stroke-linecap="round" stroke-linejoin="round">
 <path d="M64 89V61a56 56 0 0 1 112 0v28" stroke-width="2.5" opacity=".65"/>
 <path d="M98 31a33 33 0 0 1 44 0M106 40a21 21 0 0 1 28 0M114 49a9 9 0 0 1 12 0" stroke-width="4"/>
-<circle cx="120" cy="57" r="2.4" fill="#9aeaff" stroke="none"/>
+<circle cx="120" cy="57" r="2.4" fill="#A7F3D0" stroke="none"/>
 <g stroke-width="1.8" opacity=".48"><path d="M67 87V65h9V49h8v38M156 87V48h8v12h9v27M51 89h36m66 0h36M77 57h3m85 9h3m-91 3h3"/></g>
-<rect x="91" y="65" width="58" height="34" rx="7" stroke-width="3.4" fill="#11263d"/>
-<rect x="97" y="71" width="46" height="14" rx="2.5" stroke-width="1.6" fill="#45c7ec" fill-opacity=".16"/>
+<rect x="91" y="65" width="58" height="34" rx="7" stroke-width="3.4" fill="#181D23"/>
+<rect x="97" y="71" width="46" height="14" rx="2.5" stroke-width="1.6" fill="#2DD4BF" fill-opacity=".16"/>
 <path d="M120 71v14M99 91h5m32 0h5M93 99v5m54-5v5M77 111l16-9m70 9-16-9M117 106h6" stroke-width="3"/>
 </g>
-<text x="120" y="136" fill="#edf7ff" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="31" font-weight="800" letter-spacing="4">NETRA</text>
-<path d="M85 145h70" stroke="#45c7ec" stroke-width="2" stroke-linecap="round" opacity=".65"/>
+<text x="120" y="136" fill="#E8EAED" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="31" font-weight="800" letter-spacing="4">NETRA</text>
+<path d="M85 145h70" stroke="#2DD4BF" stroke-width="2" stroke-linecap="round" opacity=".65"/>
 </svg>

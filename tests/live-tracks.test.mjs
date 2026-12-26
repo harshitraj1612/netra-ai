@@ -11,7 +11,7 @@ for(const moving of [false,true])test(moving?'moving object with intermittent sc
  assert.equal(r.rawDrops,6);assert.equal(r.stableDrops,0);assert.equal(r.rawMissing,9);assert.equal(r.stableMissing,0);assert.equal(r.ids,1);
 });
 test('grace, low-score acquisition, stale ordering and reset',()=>{
- const s=createTrackStore(),box={label:'car',score:.8,box:[.1,.1,.3,.3]};
+ const s=createTrackStore(),box={label:'car',score:.8,box:[.1,.1,.3,.3],trackId:1};
  acceptTracks(s,[box],0,1);acceptTracks(s,[],100,2);
  assert.equal(visibleTracks(s,499).length,1);assert.equal(visibleTracks(s,500).length,0);
  assert.equal(acceptTracks(s,[box],501,1),null);

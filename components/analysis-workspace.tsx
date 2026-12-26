@@ -1,7 +1,7 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
 import dynamic from 'next/dynamic';
-import {UploadCloud,Video,History,Settings2,Play,RefreshCw,Download,AlertTriangle,CheckCircle2,MapPin,X,Bus,Clock3,FileCheck2,ScanLine,ChevronRight,Info,LayoutDashboard,ShieldAlert,Activity,Eye} from 'lucide-react';
+import {UploadCloud,Video,History,Settings2,Play,RefreshCw,Download,AlertTriangle,CheckCircle2,MapPin,X,Bus,Clock3,FileCheck2,ScanLine,ChevronRight,Info,LayoutDashboard,ShieldAlert,Activity,Eye,Menu} from 'lucide-react';
 import LivePreview from './live-preview';
 import {OnboardUnit,CommandCenter} from './fleet-console';
 import OperationsOverview,{type OperationsTab} from './operations-overview';
@@ -36,6 +36,7 @@ function coordError(lat:string,lon:string,seconds:string){if(!lat.trim()&&!lon.t
 function formatTime(sec:number){return Math.floor(sec/60)+':'+String(Math.floor(sec%60)).padStart(2,'0')}
 export default function AnalysisWorkspace(){
  const [tab,setTab]=useState<'New Analysis'|'History'|'Models'|'Live Detection'|'Onboard Unit'|'Command Center'|OperationsTab>('New Analysis');
+ const [navOpen,setNavOpen]=useState(false);
  const [busDefault,setBusDefault]=useState('');const [routeDefault,setRouteDefault]=useState('');const [latDefault,setLatDefault]=useState('');const [lonDefault,setLonDefault]=useState('');const [secondsDefault,setSecondsDefault]=useState('0');const [clock,setClock]=useState<Date|null>(null);
  useEffect(()=>{setClock(new Date());const timer=setInterval(()=>setClock(new Date()),1000);return()=>clearInterval(timer)},[]);
  const [queue,setQueue]=useState<Item[]>([]);const [history,setHistory]=useState<Job[]>([]);const [models,setModels]=useState<Record<string,string>>({});
@@ -74,11 +75,11 @@ export default function AnalysisWorkspace(){
  const ready=queue.filter(q=>q.job?.status==='uploaded');const result=selected?.result;
  const points=result?.events.flatMap(e=>e.gps?[{...e.gps,type:e.type,time:e.time}]:[])||[];
  return <main className="analysis-shell"><aside className="analysis-nav"><div className="analysis-brand"><img className="analysis-brand-image" src="./netra-brand.svg" alt="NETRA — connected road safety" width={240} height={152}/><div className="brand-caption">ROAD SAFETY <span>INTELLIGENCE</span></div></div>
- <div className="analysis-navlabel">WORKSPACE</div>
- {([['Onboard Unit',Bus],['Command Center',LayoutDashboard],['Overview',LayoutDashboard],['New Analysis',UploadCloud],['Live Detection',Video],['Events',ShieldAlert],['GPS Map',MapPin],['Fleet',Bus],['Driver Safety',Eye],['Analytics',Activity],['History',History],['Models',Settings2]] as const).map(([name,Icon])=><button key={name} onClick={()=>setTab(name)} className={tab===name?'current':''}><Icon size={18}/>{name}</button>)}
- <div className="analysis-foot">Road safety · Review required<br/>No simulated data</div></aside>
- <section className="analysis-main"><header className="analysis-top"><div className="fleet-view-switch"><button className={'a-btn '+(tab==='Onboard Unit'?'primary':'')} onClick={()=>setTab('Onboard Unit')}>Onboard Unit</button><button className={'a-btn '+(tab==='Command Center'?'primary':'')} onClick={()=>setTab('Command Center')}>Command Center</button></div><span className="a-breadcrumb">OPERATIONS <ChevronRight size={13}/> {tab.toUpperCase()}</span><div className="a-clock"><Clock3 size={17}/><div><strong>{clock?clock.toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour12:true,hour:'2-digit',minute:'2-digit',second:'2-digit'}):'—'}</strong><small>{clock?clock.toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric'}):'—'} · IST</small></div></div><span className={'a-connection '+(online?'connected':'offline')}><i/>{connection}</span><button className="a-btn subtle" onClick={()=>void refresh()}><RefreshCw size={14}/> Refresh</button></header>
- <div className="analysis-content"><div className="analysis-eyebrow">NETRA AI / EVIDENCE WORKSPACE</div><h1>{tab}</h1>
+ <button className="mobile-nav-toggle" aria-expanded={navOpen} aria-controls="workspace-navigation" onClick={()=>setNavOpen(v=>!v)}><Menu size={19}/> Menu</button><div id="workspace-navigation" className={'workspace-navigation '+(navOpen?'open':'')}><div className="analysis-navlabel">WORKSPACE</div>
+ {([['Overview',LayoutDashboard],['New Analysis',UploadCloud],['Live Detection',Video],['Events',ShieldAlert],['GPS Map',MapPin],['Fleet',Bus],['Driver Safety',Eye],['Analytics',Activity],['History',History],['Models',Settings2]] as const).map(([name,Icon])=><button key={name} onClick={()=>{setTab(name);setNavOpen(false)}} aria-current={tab===name?'page':undefined} className={tab===name?'current':''}><Icon size={18}/>{name}</button>)}
+ </div><div className="analysis-foot">Road safety intelligence</div></aside>
+ <section className="analysis-main"><header className="analysis-top"><h1 className="top-page-name">{tab}</h1><div className="fleet-view-switch"><button className={'a-btn '+(tab==='Onboard Unit'?'primary':'')} onClick={()=>setTab('Onboard Unit')}>Onboard Unit</button><button className={'a-btn '+(tab==='Command Center'?'primary':'')} onClick={()=>setTab('Command Center')}>Command Center</button></div><div className="a-clock"><Clock3 size={17}/><div><strong>{clock?clock.toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour12:true,hour:'2-digit',minute:'2-digit',second:'2-digit'}):'—'}</strong><small>{clock?clock.toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric'}):'—'} · IST</small></div></div><span className={'a-connection '+(online?'connected':'offline')}><i/>{connection}</span><button className="a-btn subtle" onClick={()=>void refresh()}><RefreshCw size={14}/> Refresh</button></header>
+ <div className={'analysis-content '+(tab==='Live Detection'||tab==='Onboard Unit'?'live-content':'')}>
  {error&&<div className="a-error" role="alert"><AlertTriangle size={18}/>{error}<button onClick={()=>setError('')} aria-label="Dismiss error"><X size={18}/></button></div>}
  {tab==='Live Detection'&&<LivePreview/>}
  {tab==='Onboard Unit'&&<OnboardUnit/>}
