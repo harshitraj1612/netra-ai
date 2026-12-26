@@ -41,7 +41,7 @@ class Detector:
                 from ultralytics import YOLO
                 model = YOLO(str(path), task="detect")
                 labels = set(model.names.values())
-                required = {"car","cow"} if name=="COCO vehicles and cattle" else {name}
+                required = VEHICLES | {"cow"} if name=="COCO vehicles and cattle" else {name}
                 if not required <= labels:
                     raise ValueError("Expected class labels: " + ", ".join(sorted(required)))
                 self.models.append((name,model))
@@ -55,10 +55,11 @@ class Detector:
             else:
                 try:
                     import mediapipe as mp
+                    from mediapipe.tasks import python as tasks_python
                     from mediapipe.tasks.python import vision
                     self.mp=mp
                     self.face=vision.FaceLandmarker.create_from_options(
-                        vision.FaceLandmarkerOptions(base_options=mp.tasks.BaseOptions(model_asset_path=str(path)),
+                        vision.FaceLandmarkerOptions(base_options=tasks_python.BaseOptions(model_asset_path=str(path)),
                         running_mode=vision.RunningMode.VIDEO,num_faces=1))
                     self.status["Driver facial landmarks"]="Loaded"
                 except Exception as exc:

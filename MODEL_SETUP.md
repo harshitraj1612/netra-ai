@@ -65,3 +65,13 @@ The local setup binds to loopback only. No authentication, encrypted storage, pe
 CI attempts a short transcoded extract of [Kochi traffic 20260903 182015.webm](https://commons.wikimedia.org/wiki/File:Kochi_traffic_20260903_182015.webm), L. Shyamal, CC0 1.0. The clip is a smoke test, not ground truth; no benchmark accuracy can be calculated from it.
 
 The event integration test also attempts [Cow in Cantabria.webm](https://commons.wikimedia.org/wiki/File:Cow_in_Cantabria.webm), CC0 1.0, transcoded to an eight-second MP4. It checks that genuine model output produces event snapshots and CSV rows without GPS. Neither test clip is an accuracy benchmark.
+
+## Repair missing base models on a Mac or Linux host
+
+If Docker's network refuses the connection, run the following from the repository on your host after reviewing the licences:
+
+```bash
+bash scripts/repair-models.sh --accept-yolo-license
+```
+
+This downloads both official model bundles with bounded retries on the host, checks archive integrity, and atomically copies them into the existing persistent model volume. It runs an actual two-frame model engine check for Road and Driver. It does not remove videos, restart the server, or train custom detectors. A successful smoke check is not measured model accuracy. Refresh the Models page after installation. For a direct runtime check: `docker compose exec -T backend python check_models.py --require-base`.
