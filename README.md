@@ -48,3 +48,6 @@ After reviewing MODEL_SETUP.md, finish current jobs and run `bash scripts/update
 
 ### Extended hazard model
 After base model setup, rebuild and run `bash scripts/install-hazards.sh` for local experimental Grounding DINO hazard screening. See MODEL_SETUP.md for limitations and model terms. The installer uses a pinned upstream revision, verifies actual inference on both camera types, and does not remove the persistent data volume.
+
+### Evidence control room
+Overview, Events, GPS Map, Fleet, Driver Safety and Analytics use `/api/overview` and real saved analyses, not live tracking or mock data. Statistics use the latest 100 completed jobs, with a maximum of 500 recent event rows; filters and CSV exports operate on this disclosed subset. Fleet registration is operator supplied, not independently verified. Missing GPS remains unavailable. Existing upload, model, history and report workflows are unchanged.
