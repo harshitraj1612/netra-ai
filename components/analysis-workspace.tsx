@@ -65,7 +65,7 @@ export default function AnalysisWorkspace(){
  async function cancel(id:string){try{const j=await request<Job>('/jobs/'+id+'/cancel','POST');setSelected(old=>old?.id===id?j:old);void refresh()}catch(e){setError((e as Error).message)}}
  const ready=queue.filter(q=>q.job?.status==='uploaded');const result=selected?.result;
  const points=result?.events.flatMap(e=>e.gps?[{...e.gps,type:e.type,time:e.time}]:[])||[];
- return <main className="analysis-shell"><aside className="analysis-nav"><div className="analysis-brand"><span className="analysis-logo">N</span><div>NETRA<span> AI</span><small>VIDEO INTELLIGENCE</small></div></div>
+ return <main className="analysis-shell"><aside className="analysis-nav"><div className="analysis-brand"><img className="analysis-brand-image" src="./netra-logo.webp" alt="NETRA logo" width={72} height={49}/><div>NETRA<span> AI</span><small>VIDEO INTELLIGENCE</small></div></div>
  <div className="analysis-navlabel">WORKSPACE</div>
  {([['New Analysis',UploadCloud],['History',History],['Models',Settings2]] as const).map(([name,Icon])=><button key={name} onClick={()=>setTab(name)} className={tab===name?'current':''}><Icon size={18}/>{name}</button>)}
  <div className="analysis-foot">Road safety · Review required<br/>No simulated data</div></aside>
