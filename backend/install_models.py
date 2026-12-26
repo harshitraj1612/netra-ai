@@ -4,6 +4,7 @@ from pathlib import Path
 
 URLS = {
     "yolo11n.pt": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11n.pt",
+    "yolo-mirror": "https://huggingface.co/Ultralytics/YOLO11/resolve/main/yolo11n.pt",
     "face_landmarker.task": "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
 }
 def valid_archive(path):
@@ -32,7 +33,8 @@ def main():
         for attempt in range(1,5):
             try:
                 print(f"Downloading {name} (attempt {attempt}/4)",flush=True)
-                req=urllib.request.Request(URLS[name],headers={"User-Agent":"NETRA-AI-model-installer/1.0"})
+                url=URLS["yolo-mirror"] if name=="yolo11n.pt" and attempt>=3 else URLS[name]
+                req=urllib.request.Request(url,headers={"User-Agent":"NETRA-AI-model-installer/1.0"})
                 with urllib.request.urlopen(req,timeout=60) as response, temp.open("wb") as out:
                     shutil.copyfileobj(response,out,1024*1024)
                 if not valid_archive(temp): raise ValueError("Downloaded asset is not a valid model archive")

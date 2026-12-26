@@ -42,3 +42,6 @@ The earlier simulated dashboard code remains in source history but is no longer 
 
 ### Vehicle and location evidence
 Enter a bus registration number and route before selecting videos; these defaults are copied into each new queue item and can be edited before upload. Manual GPS is one known video-timed point (not a route and not verified); it is associated only within the same five-second tolerance as a GPS file. A GPS file replaces the manual point. Registration, route, GPS source and recording start are persisted and included in the PDF and event CSV. The header shows live Indian Standard Time; it is separate from the recording time.
+
+### One-command model repair (host)
+After reviewing MODEL_SETUP.md, finish current jobs and run `bash scripts/update-netra.sh --accept-yolo-license --road-damage`. This checks container health, installs base models with fallback network paths and the optional experimental third-party ONNX model, then records actual local inference status. It never deletes volumes. Native ARM64 CI checks the Apple Silicon Linux container architecture separately from x86_64.

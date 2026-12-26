@@ -1,6 +1,7 @@
 """Real detector adapters. No synthetic events or guessed physical measurements."""
 import math
 import os
+import json
 from pathlib import Path
 import cv2
 import numpy as np
@@ -11,11 +12,26 @@ ROAD = {"pothole":"pothole.pt", "waterlogging":"waterlogging.pt",
         "boundary damage":"boundary-damage.pt"}
 VEHICLES = {"car", "truck", "bus", "motorcycle", "bicycle"}
 WEIGHTS = {"COCO vehicles and cattle":"yolo11n.pt", **ROAD,
+           "Road damage (pothole & crack)":"road-damage.onnx",
            "Driver facial landmarks":"face_landmarker.task", "Phone use":"phone-use.pt"}
 
+def fingerprint(file):
+    try:
+        s=(MODELS/file).stat()
+        return [s.st_size,s.st_mtime_ns]
+    except OSError: return None
+
 def model_status():
-    return {name: "Weights present (validated on analysis)" if (MODELS / file).is_file()
-            else "Model not installed" for name,file in WEIGHTS.items()}
+    try: checked=json.loads((MODELS/"runtime-check.json").read_text())
+    except (OSError,ValueError): checked={}
+    result={}
+    for name,file in WEIGHTS.items():
+        fp=fingerprint(file); item=checked.get(name,{})
+        if fp is None: result[name]="Model not installed"
+        elif fp[0]==0: result[name]="Model error: empty file"
+        elif item.get("fingerprint")==fp: result[name]=item.get("status","Weights present (not verified)")
+        else: result[name]="Weights present (not verified)"
+    return result
 
 def gps_at(points, t):
     if not points:
@@ -29,6 +45,7 @@ class Detector:
         self.models = []
         self.status = {}
         self.face = None
+        self.road_damage = None
         self.eye_start = self.mouth_start = None
         specs = ({"COCO vehicles and cattle":"yolo11n.pt", **ROAD}
                  if camera=="Road" else {"Phone use":"phone-use.pt"})
@@ -48,6 +65,16 @@ class Detector:
                 self.status[name] = "Loaded"
             except Exception as exc:
                 self.status[name] = "Model error: " + str(exc)[:250]
+        if camera=="Road":
+            path=MODELS/"road-damage.onnx"
+            if path.is_file():
+                try:
+                    from road_damage import RoadDamage
+                    self.road_damage=RoadDamage(path)
+                    self.status["Road damage (pothole & crack)"]="Loaded"
+                except Exception as exc:
+                    self.status["Road damage (pothole & crack)"]="Model error: "+str(exc)[:250]
+            else: self.status["Road damage (pothole & crack)"]="Model not installed"
         if camera=="Driver":
             path=MODELS/"face_landmarker.task"
             if not path.is_file():
@@ -55,11 +82,14 @@ class Detector:
             else:
                 try:
                     import mediapipe as mp
-                    from mediapipe.tasks import python as tasks_python
-                    from mediapipe.tasks.python import vision
+                    try:
+                        vision=mp.tasks.vision
+                        base_options=mp.tasks.BaseOptions
+                    except AttributeError:
+                        from mediapipe.tasks.python import vision, BaseOptions as base_options
                     self.mp=mp
                     self.face=vision.FaceLandmarker.create_from_options(
-                        vision.FaceLandmarkerOptions(base_options=tasks_python.BaseOptions(model_asset_path=str(path)),
+                        vision.FaceLandmarkerOptions(base_options=base_options(model_asset_path=str(path)),
                         running_mode=vision.RunningMode.VIDEO,num_faces=1))
                     self.status["Driver facial landmarks"]="Loaded"
                 except Exception as exc:
@@ -72,7 +102,7 @@ class Detector:
     def infer(self, frame, t):
         detections=[]; vehicle_count=0
         for name,model in self.models:
-            result=model.predict(frame, conf=0.45, imgsz=640, verbose=False)[0]
+            result=model.predict(frame, conf=0.45, imgsz=640, device="cpu", verbose=False)[0]
             for b in result.boxes:
                 label=result.names[int(b.cls.item())]
                 if name=="COCO vehicles and cattle":
@@ -86,6 +116,8 @@ class Detector:
                 detections.append({"type":label,"confidence":float(b.conf.item()),
                     "box":[int(x) for x in b.xyxy[0].tolist()],
                     "severity":"Review", "depth_cm":None})
+        if self.road_damage:
+            detections.extend(e for e in self.road_damage.infer(frame) if e["type"]!="pothole" or not any(name=="pothole" for name,_ in self.models))
         if self.face:
             h,w=frame.shape[:2]
             image=self.mp.Image(image_format=self.mp.ImageFormat.SRGB,

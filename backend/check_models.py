@@ -1,32 +1,36 @@
-"""Run an actual model-load and inference smoke check; not an accuracy benchmark."""
-import argparse, json, sys
+"""Run real load/inference checks and publish file-specific diagnostic status."""
+import argparse, json, os, sys, tempfile
 import numpy as np
-from detection import Detector
+from detection import Detector, MODELS, WEIGHTS, fingerprint
 
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--require-base",action="store_true")
+    p.add_argument("--require-road",action="store_true")
     args=p.parse_args()
-    required={"Road":"COCO vehicles and cattle","Driver":"Driver facial landmarks"}
-    failed=False
-    for camera,base in required.items():
+    required={"COCO vehicles and cattle","Driver facial landmarks"} if args.require_base else set()
+    if args.require_road: required.add("Road damage (pothole & crack)")
+    results={}
+    for camera in ("Road","Driver"):
         d=Detector(camera)
         try:
-            print(camera+": "+json.dumps(d.status),flush=True)
-            if d.status.get(base)!="Loaded":
-                failed=True
-                continue
-            # Blank frame is a runtime/shape check only, not an accuracy test.
+            states=dict(d.status)
             frame=np.zeros((320,320,3),dtype=np.uint8)
-            d.infer(frame,0.0)
-            d.infer(frame,0.2)
-            print("PASS: "+base+" loaded and processed two test frames",flush=True)
-        except Exception as exc:
-            failed=True
-            print("FAIL: "+base+": "+str(exc),file=sys.stderr,flush=True)
+            try:
+                d.infer(frame,0.0); d.infer(frame,0.2)
+                states={k:"Verified — inference passed" if v=="Loaded" else v for k,v in states.items()}
+            except Exception as exc:
+                states={k:("Model error: inference check failed: "+str(exc)[:200]) if v=="Loaded" else v for k,v in states.items()}
+            for name,status in states.items():
+                print(name+": "+status,flush=True)
+                results[name]={"status":status,"fingerprint":fingerprint(WEIGHTS[name])}
         finally:
             d.close()
-    print("Custom hazard models require separate trained weights; no accuracy claim.",flush=True)
-    return 1 if failed and args.require_base else 0
-
+    MODELS.mkdir(parents=True,exist_ok=True)
+    fd,path=tempfile.mkstemp(prefix="runtime-check-",dir=MODELS)
+    with os.fdopen(fd,"w") as out: json.dump(results,out)
+    os.replace(path,MODELS/"runtime-check.json")
+    missing=[n for n in required if not results.get(n,{}).get("status","").startswith("Verified")]
+    if missing: print("FAILED REQUIRED MODELS: "+", ".join(sorted(missing)),file=sys.stderr)
+    return int(bool(missing))
 if __name__=="__main__": sys.exit(main())
