@@ -1,0 +1,65 @@
+# Netra AI model setup and licensing
+
+This repository does not contain trained weights. Do not use untrusted .pt files: PyTorch checkpoint deserialization can execute code. Use trusted official weights and your own training outputs. Model scores are not accuracy, and camera detections are screening signals requiring human review.
+
+## Base models
+
+After reviewing the applicable terms, run:
+
+```bash
+docker compose up -d --build
+docker compose exec backend python install_models.py --accept-yolo-license --face
+```
+
+- **YOLO11n COCO**: detects visible cars, buses, trucks, motorcycles, bicycles, cows. Average/peak visible vehicles per sampled frame are counts, NOT vehicles/km or traffic flow. Ultralytics code and weights: AGPL-3.0 or Enterprise licensing. See https://www.ultralytics.com/license and https://docs.ultralytics.com/datasets/detect/coco. COCO annotations CC BY 4.0, individual images have separate rights. Do not ship a proprietary or hosted derivative unless your licence permits it. This project has not been assigned a distribution licence by its owner; the install flag is only an explicit acknowledgement, not a grant or proof of compliance.
+- **MediaPipe Face Landmarker**: official Google model bundle via https://developers.google.com/edge/mediapipe/solutions/vision/face_landmarker ; MediaPipe code Apache 2.0, model-specific notices must be reviewed and retained. Detects facial landmarks. Netra uses sustained eye-aspect and mouth-aspect ratios (uncalibrated heuristics); it deliberately does not invent a confidence percentage for fatigue or yawning.
+
+## Separate custom detectors
+
+Each must be a trusted Ultralytics object detection checkpoint trained with the exact class label listed below (lowercase, spaces). Put the file in the model volume. An absent or invalid checkpoint reports missing/error rather than generating events.
+
+| Checkpoint | Exact class | Training data and licence |
+| --- | --- | --- |
+| pothole.pt | pothole | RDD2022 D40, CC BY 4.0; https://doi.org/10.6084/m9.figshare.21431547.v1. Convert Pascal VOC boxes to YOLO; D40 only. Attribute authors and document changes. |
+| waterlogging.pt | waterlogging | FloodNet, CDLA-Permissive 1.0, https://github.com/BinaLab/FloodNet-Supervised_v1.0. Aerial segmentation is not dashcam data; derive boxes from flooded-road/water masks only with human review; collect real street-level waterlogging and hard negatives (shadows, reflections). |
+| open-drain.pt | open drain | No suitable licensed, validated dataset identified. Collect authorised Indian bus-route imagery, annotate visible open drains vs covered drains, obtain consent/rights and publish under an explicit compatible licence. |
+| divider-damage.pt | divider damage | Own authorised imagery, annotate damaged rather than ordinary divider. |
+| boundary-damage.pt | boundary damage | Own authorised imagery, distinguish actual damaged curb/barrier/boundary from normal curb. |
+| phone-use.pt | Phone use | Driver-facing clips with consent and human labels; use exact capitalized class "Phone use". COCO cell phone presence alone does NOT establish phone use. |
+
+Mapillary street imagery is CC BY-SA (https://help.mapillary.com/hc/en-us/articles/115001770409-CC-BY-SA-license-for-open-data); preserve image attribution/share-alike and terms. Do not assume the separate Mapillary Vistas dataset's code licence covers its dataset or permits commercial training; review the version-specific agreement before use. Vistas curb/barrier classes are not damage labels.
+
+### Train (GPU recommended; use an authorised machine)
+
+Prepare YOLO-format images and normalized bounding-box labels, and a data YAML e.g. for potholes:
+
+```yaml
+path: /absolute/path/pothole_dataset
+train: images/train
+val: images/val
+test: images/test
+names:
+  0: pothole
+```
+
+Split by route, bus, day and video (not random neighboring frames). Include negative footage, varied camera/weather/night conditions. Then install the licensed Ultralytics package in your training environment and run:
+
+```bash
+yolo detect train model=yolo11n.pt data=pothole.yaml epochs=100 imgsz=640
+yolo detect val model=runs/detect/train/weights/best.pt data=pothole.yaml split=test
+docker compose cp runs/detect/train/weights/best.pt backend:/models/pothole.pt
+```
+
+Repeat with other data and exact labels, naming checkpoints as above. New jobs load models from disk. Check Models in the UI. The phone checkpoint must actually learn visible phone-use behavior, not just phone presence; for production, add a temporal action classifier.
+
+## Accuracy protocol
+
+No Netra accuracy result has been established. Report held-out precision, recall, mAP50 and mAP50-95 per object class using the above validation command. Store dataset version, test split, checkpoint SHA-256, device, threshold (currently 0.45) and confusion matrix. For driver heuristics, manually label start/end intervals of eyes closed and yawning on consented video; report event-level precision/recall/F1 with a stated matching tolerance and false alarms/hour. Tune thresholds only on validation clips. Measure depth MAE only against calibrated metric ground truth; monocular detection boxes cannot measure depth. Pothole depth stays null until a calibrated stereo/metric-depth pipeline is implemented. Severity is Review, not an automatic safety judgment. Sampled events are throttled per class and not tracked unique incidents.
+
+## Deployment and privacy
+
+The local setup binds to loopback only. No authentication, encrypted storage, per-user isolation, retention policy or production hardened upload gateway is included. Do not expose the server publicly or upload sensitive driver footage to shared hosts without authorisation. Public deployment needs HTTPS, auth, quotas, retention/deletion, access controls, security review, and compute/storage. GPS is only associated from a provided CSV/GPX within five seconds of a video event; no invented coordinates. Map tiles from OpenStreetMap require connectivity and transmit map tile requests. All reports and videos stay local unless exported. Do not treat the application as a medical, legal, or real-time safety system.
+
+## Real sample clip
+
+CI attempts a short transcoded extract of [Kochi traffic 20260903 182015.webm](https://commons.wikimedia.org/wiki/File:Kochi_traffic_20260903_182015.webm), L. Shyamal, CC0 1.0. The clip is a smoke test, not ground truth; no benchmark accuracy can be calculated from it.

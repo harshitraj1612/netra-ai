@@ -14,5 +14,7 @@ if a.face:
 if not urls: p.error("Choose --accept-yolo-license and/or --face after reading MODEL_SETUP.md")
 for file,url in urls.items():
     dst=root/file; temp=dst.with_suffix(dst.suffix+".part")
+    if dst.is_file():
+        print("Already installed",dst); continue
     urllib.request.urlretrieve(url,temp); temp.replace(dst)
     print("Downloaded",dst)
