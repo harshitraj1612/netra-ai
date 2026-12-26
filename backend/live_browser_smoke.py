@@ -10,7 +10,7 @@ with sync_playwright() as p:
     expect(page.get_by_role("heading",name="Real-time object preview")).to_be_visible()
     page.locator(".live-panel input[type=file]").set_input_files(sys.argv[1])
     for size in ("640","320"):
-        page.locator(".live-size select").select_option(size)
+        page.get_by_label("Model size",exact=True).select_option(size)
         page.get_by_role("button",name="Start detection",exact=True).click()
         expect(page.get_by_text("Detector ready",exact=False)).to_be_visible(timeout=120000)
         expect(page.get_by_role("button",name="Export performance JSON")).to_be_enabled(timeout=120000)

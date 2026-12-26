@@ -97,11 +97,21 @@ def history():
     return [{**dict(r),"metadata":json.loads(r["metadata"]) if r["metadata"] else {}} for r in rows]
 
 @app.get("/api/overview")
-def overview():
-    # Bounded recent completed-video window; never substitute demo or live GPS data.
+def overview(bus_id: str = "", route: str = ""):
+    # Apply exact metadata filters before the 100-job evidence window.
+    if len(bus_id)>200 or len(route)>200:
+        raise HTTPException(400,"Filter too long")
+    filters=[]; args=[]
+    if bus_id:
+        filters.append("COALESCE(json_extract(metadata,'$.bus_id'),'')=?");args.append(bus_id)
+    if route:
+        filters.append("COALESCE(json_extract(metadata,'$.route'),'')=?");args.append(route)
+    where=(" WHERE "+" AND ".join(filters)) if filters else ""
+    completed=where+(" AND " if where else " WHERE ")+"status='completed' AND result IS NOT NULL"
     with closing(db()) as c:
-        rows=c.execute("SELECT id,filename,camera,created,metadata,result FROM jobs WHERE status='completed' AND result IS NOT NULL ORDER BY created DESC LIMIT 100").fetchall()
-        states=dict(c.execute("SELECT status,COUNT(*) FROM jobs GROUP BY status").fetchall())
+        rows=c.execute("SELECT id,filename,camera,created,metadata,result FROM jobs"+completed+" ORDER BY created DESC LIMIT 100",args).fetchall()
+        states=dict(c.execute("SELECT status,COUNT(*) FROM jobs"+where+" GROUP BY status",args).fetchall())
+        catalog=[dict(r) for r in c.execute("SELECT DISTINCT COALESCE(json_extract(metadata,'$.bus_id'),'') AS bus_id,COALESCE(json_extract(metadata,'$.route'),'') AS route FROM jobs ORDER BY bus_id,route LIMIT 2000").fetchall()]
     counts=Counter(); fleet={}; recent=[]; mapped=0; seconds=0; frames=0
     for row in rows:
         meta=json.loads(row["metadata"] or "{}")
@@ -122,7 +132,7 @@ def overview():
             recent.append({**{k:e.get(k) for k in ("type","time","gps","confidence","severity","source")},"job_id":row["id"],"index":index,"camera":row["camera"],"filename":row["filename"],"bus_id":bus,"route":meta.get("route") or "","uploaded":row["created"]})
     return {"jobs":states,"completed_window":len(rows),"window_limit":100,"event_limit":500,
             "counts":dict(counts),"events":recent,"mapped_events":mapped,"video_seconds":seconds,
-            "sampled_frames":frames,"fleet":list(fleet.values())}
+            "sampled_frames":frames,"fleet":list(fleet.values()),"coordination":catalog}
 
 @app.post("/api/jobs",status_code=201)
 async def upload(video:UploadFile=File(...),camera:str=Form(...),bus_id:str=Form(""),
