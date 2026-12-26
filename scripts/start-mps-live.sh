@@ -13,6 +13,11 @@ if docker compose exec -T backend test -f /models/yolo11s.pt; then docker compos
 export MODEL_DIR="$PWD/.live-models" YOLO_AUTOINSTALL=false PYTORCH_ENABLE_MPS_FALLBACK=1
 .live-venv/bin/python -c 'import torch; print("MPS available:",torch.backends.mps.is_available())'
 echo "In a second terminal, route only /api/live to the native service:"
-echo 'NETRA_LIVE_UPSTREAM=host.docker.internal:8765 docker compose up -d --no-deps frontend'
-echo 'To revert: NETRA_LIVE_UPSTREAM=backend:8000 docker compose up -d --no-deps frontend'
+if [[ -f .env.fleet ]]; then
+  echo 'NETRA_LIVE_UPSTREAM=host.docker.internal:8765 docker compose --env-file .env.fleet -f compose.yaml -f compose.fleet.yaml up -d --no-deps frontend'
+  echo 'To revert: NETRA_LIVE_UPSTREAM=backend:8000 docker compose --env-file .env.fleet -f compose.yaml -f compose.fleet.yaml up -d --no-deps frontend'
+else
+  echo 'NETRA_LIVE_UPSTREAM=host.docker.internal:8765 docker compose up -d --no-deps frontend'
+  echo 'To revert: NETRA_LIVE_UPSTREAM=backend:8000 docker compose up -d --no-deps frontend'
+fi
 exec .live-venv/bin/python -m uvicorn live_detection:app --app-dir backend --host 127.0.0.1 --port 8765
