@@ -11,6 +11,8 @@ ROAD_PROMPTS = {
     "roadside boundary wall":"road boundary sighting", "roadside guardrail":"road boundary sighting",
     "broken roadside boundary wall":"possible boundary damage", "damaged roadside guardrail":"possible boundary damage",
     "water buffalo":"possible cattle", "cow":"possible cattle", "bull":"possible cattle",
+    "pile of roadside garbage":"possible garbage", "scattered litter on road":"possible garbage",
+    "heap of discarded waste":"possible garbage", "overflowing garbage on roadside":"possible garbage",
 }
 DRIVER_PROMPTS = {"person holding a mobile phone":"possible driver phone use",
                   "person talking on a mobile phone":"possible driver phone use"}

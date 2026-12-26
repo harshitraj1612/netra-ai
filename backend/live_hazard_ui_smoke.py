@@ -17,7 +17,7 @@ with sync_playwright() as p:
         seq=[0]
         def reply(_):
             seq[0]+=1
-            kinds=["pothole","road crack"] if lane=="road" else ["possible waterlogging"]
+            kinds=["pothole","road crack"] if lane=="road" else ["possible waterlogging","possible garbage"]
             ws.send(json.dumps({"type":"result","seq":seq[0],"boxes":[{"label":k,"score":.9,"box":[.1,.2,.4,.6]} for k in kinds],"inference_ms":10}))
         ws.on_message(reply)
     page.route_web_socket("**/api/live?**",coco)
@@ -26,11 +26,14 @@ with sync_playwright() as p:
     page.get_by_role("button",name="Live Detection",exact=True).click()
     page.locator(".live-panel input[type=file]").set_input_files(sys.argv[1])
     page.get_by_text("Detection & viewing settings",exact=True).click()
+    expect(page.get_by_label("Objects",exact=True).locator("option[value=\"possible garbage\"]")).to_have_text("Garbage (experimental)")
     page.get_by_label("Objects",exact=True).select_option("pothole")
     page.get_by_role("button",name="Start detection",exact=True).click()
     expect(page.get_by_text("Latest sampled frame",exact=False).first).to_be_visible(timeout=30000)
     expect(page.get_by_text("pothole: 1",exact=False).first).to_be_visible(timeout=30000)
     expect(page.get_by_text("possible waterlogging: 1",exact=False).first).to_be_visible(timeout=30000)
+    expect(page.get_by_text("possible garbage: 1",exact=False).first).to_be_visible(timeout=30000)
+    page.get_by_label("Objects",exact=True).select_option("possible garbage")
     page.get_by_role("button",name="Stop detection",exact=True).click()
     browser.close()
 print("PASS scripted live pothole, crack and extended hazard UI wiring")
