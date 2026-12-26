@@ -9,6 +9,8 @@ with sync_playwright() as p:
     page.get_by_role("button",name="Live Detection",exact=True).click()
     expect(page.get_by_role("heading",name="Real-time object preview")).to_be_visible()
     page.locator(".live-panel input[type=file]").set_input_files(sys.argv[1])
+    page.get_by_text("Detection & viewing settings",exact=True).click()
+    page.get_by_text("Performance details & export",exact=True).click()
     for size in ("640","320"):
         page.get_by_label("Model size",exact=True).select_option(size)
         page.get_by_role("button",name="Start detection",exact=True).click()
