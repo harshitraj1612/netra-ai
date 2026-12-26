@@ -7,6 +7,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: netra-integration-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
 jobs:
   smoke:
     runs-on: ubuntu-latest
@@ -22,6 +25,11 @@ jobs:
           python -m pip install requests
           sudo apt-get update && sudo apt-get install -y ffmpeg
           python backend/smoke.py
+      - name: Browser upload, controls and downloads
+        run: |
+          python -m pip install playwright
+          python -m playwright install --with-deps chromium
+          python backend/browser_smoke.py
       - name: Load COCO YOLO11n for research test
         run: docker compose exec -T backend python install_models.py --accept-yolo-license
       - name: Real traffic clip (CC0)
@@ -29,6 +37,11 @@ jobs:
           curl -fL --retry 3 --user-agent "NetraAIIntegration/1.0 (public CC0 smoke test; github.com/harshitraj1612/netra-ai)" 'https://commons.wikimedia.org/wiki/Special:FilePath/Kochi_traffic_20260903_182015.webm' -o /tmp/traffic.webm
           ffmpeg -y -loglevel error -i /tmp/traffic.webm -t 8 -vf scale=640:-2 -an -c:v libx264 -pix_fmt yuv420p /tmp/traffic.mp4
           python backend/smoke.py --video /tmp/traffic.mp4 --expect-coco
+      - name: Cattle clip and event snapshot (CC0)
+        run: |
+          curl -fL --retry 3 --user-agent "NetraAIIntegration/1.0 (public CC0 smoke test; github.com/harshitraj1612/netra-ai)" 'https://commons.wikimedia.org/wiki/Special:FilePath/Cow_in_Cantabria.webm' -o /tmp/cattle.webm
+          ffmpeg -y -loglevel error -i /tmp/cattle.webm -t 8 -vf scale=640:-2 -an -c:v libx264 -pix_fmt yuv420p /tmp/cattle.mp4
+          python backend/smoke.py --video /tmp/cattle.mp4 --expect-cattle
       - name: Check persistence across restart
         run: |
           curl -fsS http://localhost:3000/api/jobs > /tmp/before.json

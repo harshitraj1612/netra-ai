@@ -32,7 +32,7 @@ export default function AnalysisWorkspace(){
  const [tab,setTab]=useState<'New Analysis'|'History'|'Models'>('New Analysis');
  const [queue,setQueue]=useState<Item[]>([]);const [history,setHistory]=useState<Job[]>([]);const [models,setModels]=useState<Record<string,string>>({});
  const [online,setOnline]=useState(false);const [connection,setConnection]=useState('Checking backend…');const [error,setError]=useState('');const [selected,setSelected]=useState<Job|null>(null);const [drag,setDrag]=useState(false);const [previewErrors,setPreviewErrors]=useState<Record<string,boolean>>({});const [acting,setActing]=useState(false);
- const input=useRef<HTMLInputElement>(null);const player=useRef<HTMLVideoElement>(null);const urls=useRef<string[]>([]);const queueRef=useRef<Item[]>([]);
+ const input=useRef<HTMLInputElement>(null);const player=useRef<HTMLVideoElement>(null);const urls=useRef<string[]>([]);const queueRef=useRef<Item[]>([]);const uploadingRef=useRef(new Set<string>());
  useEffect(()=>{queueRef.current=queue},[queue]);
  useEffect(()=>()=>urls.current.forEach(u=>URL.revokeObjectURL(u)),[]);
  async function refresh(){
@@ -53,9 +53,9 @@ export default function AnalysisWorkspace(){
    setError(errors.join(' · '));setQueue(q=>[...q,...added]);
  }
  function patch(key:string,p:Partial<Item>){setQueue(q=>q.map(i=>i.key===key?{...i,...p}:i))}
- async function doUpload(item:Item){patch(item.key,{status:'uploading',progress:0,error:undefined});
+ async function doUpload(item:Item){if(uploadingRef.current.has(item.key)||item.job)return;uploadingRef.current.add(item.key);patch(item.key,{status:'uploading',progress:0,error:undefined});
   try{const j=await upload(item,p=>patch(item.key,{progress:p}));patch(item.key,{status:'uploaded',job:j,progress:100});void refresh()}
-  catch(e){patch(item.key,{status:'error',error:(e as Error).message})}
+  catch(e){patch(item.key,{status:'error',error:(e as Error).message})}finally{uploadingRef.current.delete(item.key)}
  }
  async function start(items:Item[]){setActing(true);setError('');
   try{for(const item of items){if(item.job?.status!=='uploaded')continue;const j=await request<Job>('/jobs/'+item.job.id+'/start','POST');patch(item.key,{job:j});setSelected(j)}void refresh();setTab('History')}

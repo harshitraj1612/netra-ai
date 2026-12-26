@@ -63,3 +63,5 @@ The local setup binds to loopback only. No authentication, encrypted storage, pe
 ## Real sample clip
 
 CI attempts a short transcoded extract of [Kochi traffic 20260903 182015.webm](https://commons.wikimedia.org/wiki/File:Kochi_traffic_20260903_182015.webm), L. Shyamal, CC0 1.0. The clip is a smoke test, not ground truth; no benchmark accuracy can be calculated from it.
+
+The event integration test also attempts [Cow in Cantabria.webm](https://commons.wikimedia.org/wiki/File:Cow_in_Cantabria.webm), CC0 1.0, transcoded to an eight-second MP4. It checks that genuine model output produces event snapshots and CSV rows without GPS. Neither test clip is an accuracy benchmark.

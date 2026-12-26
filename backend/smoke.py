@@ -7,6 +7,7 @@ p=argparse.ArgumentParser()
 p.add_argument("--base",default="http://localhost:3000/api")
 p.add_argument("--video")
 p.add_argument("--expect-coco",action="store_true")
+p.add_argument("--expect-cattle",action="store_true")
 a=p.parse_args()
 base=a.base.rstrip("/")
 s=requests.Session()
@@ -61,7 +62,12 @@ def main():
         if a.expect_coco:
             assert r["models"]["COCO vehicles and cattle"]=="Loaded",r["models"]
             assert r["peak_vehicles"] and r["peak_vehicles"]>0,r
+        if a.expect_cattle:
+            assert r["models"]["COCO vehicles and cattle"]=="Loaded",r["models"]
+            assert any(e["type"]=="cattle" for e in r["events"]),r
         assert all(e["gps"] is None for e in r["events"])
+        for index,e in enumerate(r["events"]):
+            assert call("GET",f"/jobs/{id}/snapshots/{index}").content.startswith(b"\xff\xd8")
         assert len(exports(id))==len(r["events"])
         print("PASS: real video",json.dumps({"frames":r["frames"],"sampled":r["sampled_frames"],
              "peak_vehicles":r["peak_vehicles"],"events":len(r["events"]),"models":r["models"]}),flush=True)
