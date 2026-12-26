@@ -83,7 +83,7 @@ export default function AnalysisWorkspace(){
  {tab==='Live Detection'&&<LivePreview/>}
  {tab==='Onboard Unit'&&<OnboardUnit/>}
  {tab==='Command Center'&&<CommandCenter/>}
- {tab!=='Onboard Unit'&&tab!=='Command Center'&&tab!=='Live Detection'&&tab!=='New Analysis'&&tab!=='History'&&tab!=='Models'&&<OperationsOverview key={tab} tab={tab} api={API} onJob={id=>void openJob(id)} onNew={(bus,route)=>{if(bus)setBusDefault(bus);if(route)setRouteDefault(route);setTab('New Analysis')}}/>}
+ {tab!=='Onboard Unit'&&tab!=='Command Center'&&tab!=='Live Detection'&&tab!=='New Analysis'&&tab!=='History'&&tab!=='Models'&&<OperationsOverview key={tab} tab={tab} api={API} onJob={id=>void openJob(id)} onNew={(bus,route)=>{if(bus||route){setBusDefault(bus||'');setRouteDefault(route||'')}setTab('New Analysis')}}/>}
  {tab==='New Analysis'&&<>
  <p className="a-muted a-intro">Turn road and driver footage into actionable evidence. Add your bus details, upload a video and start NETRA Analysis. Review the findings before reporting.</p>
  <div className="a-steps" aria-label="Analysis workflow">{[{n:1,title:'Identify the bus',desc:'Bus number, route and optional GPS',Icon:Bus},{n:2,title:'Upload footage',desc:'Preview and validate your video',Icon:UploadCloud},{n:3,title:'Analyse & review',desc:'Inspect evidence and export reports',Icon:ScanLine}].map(({n,title,desc,Icon})=><div className="a-step" key={n}><span className="a-step-icon"><Icon size={20}/></span><div><small>STEP 0{n}</small><b>{title}</b><p>{desc}</p></div></div>)}</div>
