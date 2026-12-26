@@ -4,7 +4,8 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libgl1 libglib2.0-0 libgomp1 && rm -rf /var/lib/apt/lists/*
 ENV PIP_DEFAULT_TIMEOUT=120 PIP_RETRIES=10 PIP_DISABLE_PIP_VERSION_CHECK=1
 RUN --mount=type=cache,target=/root/.cache/pip python -m pip install --upgrade 'pip>=25.2,<27'
-RUN --mount=type=cache,target=/root/.cache/pip python -m pip install --resume-retries 10 torch==2.7.1 torchvision==0.22.1 --index-url https://download.pytorch.org/whl/cpu
+ARG NETRA_TORCH_INDEX=https://download.pytorch.org/whl/cpu
+RUN --mount=type=cache,target=/root/.cache/pip python -m pip install --resume-retries 10 torch==2.7.1 torchvision==0.22.1 --index-url $NETRA_TORCH_INDEX
 COPY requirements.txt .
 RUN --mount=type=cache,target=/root/.cache/pip python -m pip install --resume-retries 10 -r requirements.txt
 RUN python -c "import torch, torchvision; from transformers import GroundingDinoForObjectDetection; assert hasattr(torch.jit, 'interface'); print(torch.__version__, torchvision.__version__)"

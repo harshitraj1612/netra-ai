@@ -9,6 +9,7 @@ PYTHON="${NETRA_PYTHON:-python3.11}"
 .live-venv/bin/python -m pip install 'torch==2.7.1' 'torchvision==0.22.1' 'ultralytics==8.3.120' 'numpy==1.26.4' 'opencv-python==4.11.0.86' 'fastapi==0.115.12' 'uvicorn==0.34.2' 'websockets==15.0.1' 'lap==0.5.12'
 mkdir -p .live-models
 docker compose cp backend:/models/yolo11n.pt .live-models/yolo11n.pt
+if docker compose exec -T backend test -f /models/yolo11s.pt; then docker compose cp backend:/models/yolo11s.pt .live-models/yolo11s.pt; fi
 export MODEL_DIR="$PWD/.live-models" YOLO_AUTOINSTALL=false PYTORCH_ENABLE_MPS_FALLBACK=1
 .live-venv/bin/python -c 'import torch; print("MPS available:",torch.backends.mps.is_available())'
 echo "In a second terminal, route only /api/live to the native service:"
