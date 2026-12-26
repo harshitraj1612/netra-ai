@@ -5,3 +5,6 @@ out
 backend
 models
 data
+
+.live-venv
+.live-models
