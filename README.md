@@ -39,3 +39,6 @@ Smoke script requires FFmpeg and validates API upload, invalid media rejection, 
 Current limitations: up to 5 sampled frames per second (all frames written; unsampled frames have no boxes), no tracking/deduplication across distinct objects of the same type, CPU inference may be slow, no audio in exported MP4, no physical pothole depth or road-length density calculation, unvalidated driver heuristics, no production authentication or multi-user isolation. This is a single-user local research prototype, not a certified safety system. No fabricated events or GPS.
 
 The earlier simulated dashboard code remains in source history but is no longer rendered.
+
+### Vehicle and location evidence
+Enter a bus registration number and route before selecting videos; these defaults are copied into each new queue item and can be edited before upload. Manual GPS is one known video-timed point (not a route and not verified); it is associated only within the same five-second tolerance as a GPS file. A GPS file replaces the manual point. Registration, route, GPS source and recording start are persisted and included in the PDF and event CSV. The header shows live Indian Standard Time; it is separate from the recording time.

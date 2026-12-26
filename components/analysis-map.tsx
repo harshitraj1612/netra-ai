@@ -12,6 +12,6 @@ export default function AnalysisMap({points}:{points:Point[]}){
  if(!points.length)return <p>Location not available</p>;
  return <MapContainer center={[points[0].lat,points[0].lon]} zoom={14} style={{height:320,width:'100%'}} scrollWheelZoom={false}>
  <TileLayer attribution="&copy; OpenStreetMap contributors" url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"/>
- <Fit points={points}/>{points.map((p,i)=><CircleMarker key={i} center={[p.lat,p.lon]} radius={7} pathOptions={{color:'#c8f36a',fillOpacity:.9}}><Popup>{p.type} · {p.time.toFixed(1)}s<br/>{p.lat.toFixed(5)}, {p.lon.toFixed(5)}</Popup></CircleMarker>)}
+ <Fit points={points}/>{points.map((p,i)=><CircleMarker key={i} center={[p.lat,p.lon]} radius={7} pathOptions={{color:'#45c7ec',fillOpacity:.9}}><Popup>{p.type} · {p.time.toFixed(1)}s<br/>Latitude {p.lat.toFixed(6)}, Longitude {p.lon.toFixed(6)}</Popup></CircleMarker>)}
  </MapContainer>
 }
