@@ -8,3 +8,6 @@ data
 
 .live-venv
 .live-models
+
+.env*
+fleet-server/node_modules

@@ -11,3 +11,6 @@ models/
 
 .live-venv/
 .live-models/
+
+.env.fleet
+fleet-server/node_modules/

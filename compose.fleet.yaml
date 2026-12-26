@@ -1,0 +1,41 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: netra
+      POSTGRES_USER: netra
+      POSTGRES_PASSWORD: ${FLEET_DB_PASSWORD:?Set FLEET_DB_PASSWORD in .env.fleet}
+    volumes:
+      - fleet-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U netra -d netra"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+  fleet:
+    build: ./fleet-server
+    environment:
+      PGHOST: postgres
+      PGDATABASE: netra
+      PGUSER: netra
+      PGPASSWORD: ${FLEET_DB_PASSWORD:?Set FLEET_DB_PASSWORD in .env.fleet}
+      FLEET_ADMIN_USER: ${FLEET_ADMIN_USER:-admin}
+      FLEET_ADMIN_PASSWORD: ${FLEET_ADMIN_PASSWORD:?Set FLEET_ADMIN_PASSWORD in .env.fleet}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:8100/fleet-api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+  frontend:
+    environment:
+      NETRA_FLEET_UPSTREAM: fleet:8100
+    depends_on:
+      fleet:
+        condition: service_healthy
+volumes:
+  fleet-db:
