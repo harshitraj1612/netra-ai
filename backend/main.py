@@ -84,6 +84,8 @@ async def lifespan(app):
     STOP.set(); WAKE.set(); th.join(timeout=3)
 
 app=FastAPI(title="Netra AI",lifespan=lifespan)
+from live_detection import router as live_router
+app.include_router(live_router)
 
 @app.get("/api/health")
 def health(): return {"status":"ok","models":model_status()}

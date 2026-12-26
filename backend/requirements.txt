@@ -17,3 +17,6 @@ timm==1.0.15
 # Keep the CPU runtime pair compatible with timm and Transformers Grounding DINO.
 torch==2.7.1
 torchvision==0.22.1
+
+# Uvicorn WebSocket transport
+websockets==15.0.1

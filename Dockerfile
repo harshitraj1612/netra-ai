@@ -7,4 +7,5 @@ COPY . .
 RUN pnpm build
 FROM nginx:alpine
 COPY --from=build /app/out /usr/share/nginx/html
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+ENV NETRA_LIVE_UPSTREAM=backend:8000
+COPY nginx.conf /etc/nginx/templates/default.conf.template

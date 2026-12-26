@@ -16,6 +16,8 @@ services:
     restart: unless-stopped
   frontend:
     build: .
+    environment:
+      NETRA_LIVE_UPSTREAM: ${NETRA_LIVE_UPSTREAM:-backend:8000}
     depends_on:
       backend:
         condition: service_healthy

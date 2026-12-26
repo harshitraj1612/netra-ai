@@ -2,6 +2,7 @@
 import {useEffect,useRef,useState} from 'react';
 import dynamic from 'next/dynamic';
 import {UploadCloud,Video,History,Settings2,Play,RefreshCw,Download,AlertTriangle,CheckCircle2,MapPin,X,Bus,Clock3,FileCheck2,ScanLine,ChevronRight,Info,LayoutDashboard,ShieldAlert,Activity,Eye} from 'lucide-react';
+import LivePreview from './live-preview';
 import OperationsOverview,{type OperationsTab} from './operations-overview';
 const AnalysisMap=dynamic(()=>import('./analysis-map'),{ssr:false,loading:()=> <p>Loading GPS map…</p>});
 const API=process.env.NEXT_PUBLIC_NETRA_API || '/api';
@@ -33,7 +34,7 @@ function upload(item:Item,onProgress:(p:number)=>void):Promise<Job>{
 function coordError(lat:string,lon:string,seconds:string){if(!lat.trim()&&!lon.trim())return '';if(!lat.trim()||!lon.trim())return 'Enter both latitude and longitude.';const a=Number(lat),b=Number(lon),t=Number(seconds);if(!Number.isFinite(a)||!Number.isFinite(b)||a < -90||a > 90||b < -180||b > 180)return 'Latitude must be −90 to 90 and longitude −180 to 180.';if(!seconds.trim()||!Number.isFinite(t)||t<0)return 'Enter the known video time in seconds (0 or greater).';return '';}
 function formatTime(sec:number){return Math.floor(sec/60)+':'+String(Math.floor(sec%60)).padStart(2,'0')}
 export default function AnalysisWorkspace(){
- const [tab,setTab]=useState<'New Analysis'|'History'|'Models'|OperationsTab>('New Analysis');
+ const [tab,setTab]=useState<'New Analysis'|'History'|'Models'|'Live Detection'|OperationsTab>('New Analysis');
  const [busDefault,setBusDefault]=useState('');const [routeDefault,setRouteDefault]=useState('');const [latDefault,setLatDefault]=useState('');const [lonDefault,setLonDefault]=useState('');const [secondsDefault,setSecondsDefault]=useState('0');const [clock,setClock]=useState<Date|null>(null);
  useEffect(()=>{setClock(new Date());const timer=setInterval(()=>setClock(new Date()),1000);return()=>clearInterval(timer)},[]);
  const [queue,setQueue]=useState<Item[]>([]);const [history,setHistory]=useState<Job[]>([]);const [models,setModels]=useState<Record<string,string>>({});
@@ -73,12 +74,13 @@ export default function AnalysisWorkspace(){
  const points=result?.events.flatMap(e=>e.gps?[{...e.gps,type:e.type,time:e.time}]:[])||[];
  return <main className="analysis-shell"><aside className="analysis-nav"><div className="analysis-brand"><img className="analysis-brand-image" src="./netra-logo.webp" alt="NETRA logo" width={188} height={127}/><div className="brand-caption">ROAD SAFETY <span>INTELLIGENCE</span></div></div>
  <div className="analysis-navlabel">WORKSPACE</div>
- {([['Overview',LayoutDashboard],['New Analysis',UploadCloud],['Events',ShieldAlert],['GPS Map',MapPin],['Fleet',Bus],['Driver Safety',Eye],['Analytics',Activity],['History',History],['Models',Settings2]] as const).map(([name,Icon])=><button key={name} onClick={()=>setTab(name)} className={tab===name?'current':''}><Icon size={18}/>{name}</button>)}
+ {([['Overview',LayoutDashboard],['New Analysis',UploadCloud],['Live Detection',Video],['Events',ShieldAlert],['GPS Map',MapPin],['Fleet',Bus],['Driver Safety',Eye],['Analytics',Activity],['History',History],['Models',Settings2]] as const).map(([name,Icon])=><button key={name} onClick={()=>setTab(name)} className={tab===name?'current':''}><Icon size={18}/>{name}</button>)}
  <div className="analysis-foot">Road safety · Review required<br/>No simulated data</div></aside>
  <section className="analysis-main"><header className="analysis-top"><span className="a-breadcrumb">OPERATIONS <ChevronRight size={13}/> {tab.toUpperCase()}</span><div className="a-clock"><Clock3 size={17}/><div><strong>{clock?clock.toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour12:true,hour:'2-digit',minute:'2-digit',second:'2-digit'}):'—'}</strong><small>{clock?clock.toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric'}):'—'} · IST</small></div></div><span className={'a-connection '+(online?'connected':'offline')}><i/>{connection}</span><button className="a-btn subtle" onClick={()=>void refresh()}><RefreshCw size={14}/> Refresh</button></header>
  <div className="analysis-content"><div className="analysis-eyebrow">NETRA AI / EVIDENCE WORKSPACE</div><h1>{tab}</h1>
  {error&&<div className="a-error" role="alert"><AlertTriangle size={18}/>{error}<button onClick={()=>setError('')} aria-label="Dismiss error"><X size={18}/></button></div>}
- {tab!=='New Analysis'&&tab!=='History'&&tab!=='Models'&&<OperationsOverview key={tab} tab={tab} api={API} onJob={id=>void openJob(id)} onNew={()=>setTab('New Analysis')}/>}
+ {tab==='Live Detection'&&<LivePreview/>}
+ {tab!=='Live Detection'&&tab!=='New Analysis'&&tab!=='History'&&tab!=='Models'&&<OperationsOverview key={tab} tab={tab} api={API} onJob={id=>void openJob(id)} onNew={()=>setTab('New Analysis')}/>}
  {tab==='New Analysis'&&<>
  <p className="a-muted a-intro">Turn road and driver footage into actionable evidence. Add your bus details, upload a video and start NETRA Analysis. Review the findings before reporting.</p>
  <div className="a-steps" aria-label="Analysis workflow">{[{n:1,title:'Identify the bus',desc:'Bus number, route and optional GPS',Icon:Bus},{n:2,title:'Upload footage',desc:'Preview and validate your video',Icon:UploadCloud},{n:3,title:'Analyse & review',desc:'Inspect evidence and export reports',Icon:ScanLine}].map(({n,title,desc,Icon})=><div className="a-step" key={n}><span className="a-step-icon"><Icon size={20}/></span><div><small>STEP 0{n}</small><b>{title}</b><p>{desc}</p></div></div>)}</div>
