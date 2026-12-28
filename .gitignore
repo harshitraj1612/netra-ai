@@ -14,3 +14,8 @@ models/
 
 .env.fleet
 fleet-server/node_modules/
+
+.DS_Store
+.env.*
+!.env.example
+*.tsbuildinfo

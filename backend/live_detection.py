@@ -13,7 +13,19 @@ from fastapi import APIRouter, FastAPI, WebSocket, WebSocketDisconnect
 router=APIRouter()
 MODEL_ROOT=Path(os.getenv("MODEL_DIR","models"))
 MODEL=MODEL_ROOT/"yolo11n.pt"
-LABELS={"car","truck","bus","motorcycle","bicycle","cow","horse","sheep","person","cell phone"}
+LABELS={"person","bicycle","car","motorcycle","airplane","bus","train","truck","boat",
+        "traffic light","fire hydrant","stop sign","parking meter","bench","bird","cat","dog",
+        "horse","sheep","cow","elephant","bear","zebra","giraffe","backpack","umbrella",
+        "handbag","tie","suitcase","frisbee","skis","snowboard","sports ball","kite",
+        "baseball bat","baseball glove","skateboard","surfboard","tennis racket","bottle",
+        "wine glass","cup","fork","knife","spoon","bowl","banana","apple","sandwich",
+        "orange","broccoli","carrot","hot dog","pizza","donut","cake","chair","couch",
+        "potted plant","bed","dining table","toilet","tv","laptop","mouse","remote",
+        "keyboard","cell phone","microwave","oven","toaster","sink","refrigerator","book",
+        "clock","vase","scissors","teddy bear","hair drier","toothbrush"}
+COCO_DISPLAY={"cow":"cattle","dog":"dog"}
+CUSTOM_DISPLAY={"garbage_litter":"garbage / litter","garbage":"garbage / litter","litter":"garbage / litter","stray_dog":"dog","dog":"dog","goat":"possible goat","other_animal":"possible other animal","cattle":"cattle","cow":"cattle","pothole":"pothole"}
+CUSTOM_MODEL=MODEL_ROOT/"netra-custom.pt"
 SIZES={320,416,640}
 _guard=threading.Lock()
 _sessions=threading.BoundedSemaphore(4)
@@ -55,7 +67,7 @@ def tracker_instance():
         def reset_id(): pass
     return SessionTracker(args,frame_rate=30)
 
-def detect(raw,size,path=MODEL,tracker=None,confidence=.4,overlap=.7,keep_confidence=None):
+def detect(raw,size,path=MODEL,tracker=None,confidence=.4,overlap=.7,keep_confidence=None,enabled_classes=None):
     floor=confidence if keep_confidence is None else min(confidence,keep_confidence)
     if not 0<len(raw)<=1024*1024: raise ValueError("Invalid JPEG size")
     start=ms()
@@ -76,11 +88,21 @@ def detect(raw,size,path=MODEL,tracker=None,confidence=.4,overlap=.7,keep_confid
             if len(row)>=8: ids[int(row[7])]=int(row[4])
     tracking=ms()-track_start
     for index,b in enumerate(result.boxes):
-        label=result.names[int(b.cls.item())];score=float(b.conf.item())
-        if label not in LABELS or score<floor: continue
+        raw_label=result.names[int(b.cls.item())];score=float(b.conf.item())
+        if raw_label not in LABELS or score<floor: continue
+        label=COCO_DISPLAY.get(raw_label,raw_label)
+        if enabled_classes is not None and label not in enabled_classes: continue
         coords=b.xyxy[0].tolist()
         box=[max(0,min(1,v/scale)) for v,scale in zip(coords,(w,h,w,h))]
         boxes.append({"label":"cattle" if label=="cow" else label,"score":score,"box":box,"trackId":ids.get(index)})
+    if CUSTOM_MODEL.is_file() and (enabled_classes is None or enabled_classes.intersection(set(CUSTOM_DISPLAY.values()))):
+        custom,custom_device=model(CUSTOM_MODEL)
+        custom_result=custom.predict(frame,imgsz=size,device=custom_device,conf=floor,iou=overlap,max_det=60,verbose=False)[0]
+        for b in custom_result.boxes:
+            raw_label=str(custom_result.names[int(b.cls.item())]).strip().lower().replace(" ","_");label=CUSTOM_DISPLAY.get(raw_label)
+            if not label or (enabled_classes is not None and label not in enabled_classes):continue
+            score=float(b.conf.item());coords=b.xyxy[0].tolist();box=[max(0,min(1,v/scale)) for v,scale in zip(coords,(w,h,w,h))]
+            boxes.append({"label":label,"score":score,"box":box,"trackId":None})
     speed=result.speed or {}
     return {"type":"result","boxes":boxes,"device":device,"size":size,"decode_ms":decode,
             "preprocess_ms":float(speed.get("preprocess") or 0),"inference_ms":float(speed.get("inference") or 0),
@@ -89,13 +111,14 @@ def detect(raw,size,path=MODEL,tracker=None,confidence=.4,overlap=.7,keep_confid
 def initialize(path,tracking):
     with _guard:
         _,device=model(path)
+        if CUSTOM_MODEL.is_file(): model(CUSTOM_MODEL)
         return device,tracker_instance() if tracking else None
 
-def try_detect(raw,size,path,tracker,confidence,overlap,keep_confidence):
+def try_detect(raw,size,path,tracker,confidence,overlap,keep_confidence,enabled_classes=None):
     # No inference queue across devices either: a busy engine drops this frame.
     if not _guard.acquire(blocking=False):
         return {"type":"busy"}
-    try: return detect(raw,size,path,tracker,confidence,overlap,keep_confidence)
+    try: return detect(raw,size,path,tracker,confidence,overlap,keep_confidence,enabled_classes)
     finally: _guard.release()
 
 @router.websocket("/api/live")
@@ -113,6 +136,8 @@ async def live(ws:WebSocket):
         size=0;confidence=overlap=keep_confidence=0
     variant=ws.query_params.get("model","nano")
     tracking=ws.query_params.get("track","0")=="1"
+    class_param=ws.query_params.get("classes","")
+    enabled_classes=set(class_param.split("|") ) if class_param else None
     if size not in SIZES or variant not in ("nano","small") or not (.1<=keep_confidence<=confidence<=.95 and .1<=overlap<=.95):
         await ws.close(code=1008);return
     await ws.accept()
@@ -130,7 +155,7 @@ async def live(ws:WebSocket):
         while True:
             raw=await asyncio.wait_for(ws.receive_bytes(),timeout=60)
             seq+=1
-            result=await asyncio.to_thread(try_detect,raw,size,path,tracker,confidence,overlap,keep_confidence)
+            result=await asyncio.to_thread(try_detect,raw,size,path,tracker,confidence,overlap,keep_confidence,enabled_classes)
             result['seq']=seq
             await ws.send_json(result)
     except (WebSocketDisconnect,asyncio.TimeoutError):

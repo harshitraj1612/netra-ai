@@ -1,0 +1,373 @@
+'use client';
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Eye, ScanLine, Siren, Volume2, Activity, AlertTriangle, Camera, ChevronDown, CircleHelp, Cloud, Gauge, MapPin, Radio, Settings2, ShieldCheck, WifiOff, Download, Menu, X, Bus, SlidersHorizontal, ChartNoAxesCombined } from 'lucide-react';
+import LivePreview, { type LiveBox, type LiveStats } from './live-preview';
+import dynamic from 'next/dynamic';
+import styles from './onboard-dashboard.module.css';
+
+const OnboardMap = dynamic(() => import('./onboard-map'), { ssr: false, loading: () => <div className={styles.mapBlank}>Loading map…</div> });
+import {detectors,features,driver,sos,byType,reading,Confirmations,type Lane,type Monitor} from '../lib/detectors';
+import {readEvents,saveEvent,label,roadEvent,type EventRecord} from '../lib/onboard-events';
+const trafficClasses=detectors[0].classes;
+const distanceM=(a:{latitude:number|null;longitude:number|null},b:{latitude:number;longitude:number})=>{if(a.latitude===null||a.longitude===null)return Infinity;const rad=Math.PI/180,lat=(a.latitude+b.latitude)/2*rad;return Math.hypot((a.latitude-b.latitude)*111320,(a.longitude-b.longitude)*111320*Math.cos(lat))};
+
+type Health = 'Error' | 'Unavailable' | 'Idle' | 'Ready';
+
+function Status({ value }: { value: Health }) {
+  return <span className={`${styles.status} ${value === 'Ready' ? styles.good : value === 'Unavailable' || value === 'Error' ? styles.warn : ''}`}><i aria-hidden="true" />{value}</span>;
+}
+
+export default function OnboardDashboard() {
+  const [now, setNow] = useState<Date | null>(null);
+  const [busId, setBusId] = useState('');
+  const [route, setRoute] = useState('');
+  const [configOpen, setConfigOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const drawer = useRef<HTMLDialogElement>(null);
+  const config = useRef<HTMLDivElement>(null);
+  const [gpsOn,setGpsOn]=useState(false),[gps,setGps]=useState<{latitude:number;longitude:number;accuracy:number;speed:number|null;heading:number|null;at:number}|null>(null),[gpsMessage,setGpsMessage]=useState('GPS permission not requested');
+  const [networkOnline,setNetworkOnline]=useState(false);
+  const [events,setEvents]=useState<EventRecord[]>([]),[stats,setStats]=useState<LiveStats|null>(null),[visible,setVisible]=useState<LiveBox[]>([]),[analysis,setAnalysis]=useState(false),[dbReady,setDbReady]=useState(false);
+  const [trafficHistory,setTrafficHistory]=useState<(number|null)[]>(Array(60).fill(null)),[mergeDistance,setMergeDistance]=useState(15),[mergeMinutes,setMergeMinutes]=useState(10);
+  const [gpsTrail,setGpsTrail]=useState<{latitude:number;longitude:number;at:number}[]>([]);
+  const trafficRef=useRef<number|null>(null);
+  const [cacheState,setCacheState]=useState('Checking');
+  useEffect(()=>{
+    if(!('serviceWorker' in navigator)){setCacheState('Unavailable');return}
+    const channel=new MessageChannel();
+    channel.port1.onmessage=e=>setCacheState(e.data?'Cached':'Unavailable');
+    void navigator.serviceWorker.register('../onboard-cache.js',{scope:'./'})
+      .then(()=>navigator.serviceWorker.ready).then(reg=>{
+        if(!navigator.onLine){setCacheState('Offline');return}
+        const assets=performance.getEntriesByType('resource').map(r=>r.name).filter(s=>s.startsWith(location.origin+'/')&&s.includes('/_next/static/'));
+        reg.active?.postMessage({type:'prime',assets},[channel.port2]);
+      }).catch(()=>setCacheState('Unavailable'));
+    return ()=>channel.port1.close();
+  },[]);
+  const traffic=useMemo(()=>visible.reduce<Record<string,number>>((a,b)=>trafficClasses.includes(b.label)?(a[b.label]=(a[b.label]||0)+1,a):a,{}),[visible]);
+  const trafficTotal=Object.values(traffic).reduce((a,b)=>a+b,0), trafficLevel=trafficTotal<5?'Low':trafficTotal<15?'Medium':trafficTotal<25?'High':'Congested';
+
+  useEffect(()=>{let alive=true;readEvents().then(v=>{if(alive){setEvents(v);setDbReady(true)}}).catch(()=>{setDbReady(false);setStorageError('Offline storage unavailable. Close older NETRA tabs and reload.')});return()=>{alive=false}},[]);
+  useEffect(()=>{const update=()=>setNetworkOnline(navigator.onLine);update();window.addEventListener('online',update);window.addEventListener('offline',update);return()=>{window.removeEventListener('online',update);window.removeEventListener('offline',update)}},[]);
+  useEffect(()=>{try{const s=localStorage.getItem('netra-onboard-dedupe-v1');if(s){const v=JSON.parse(s);if(Number.isFinite(v.distance))setMergeDistance(Math.min(100,Math.max(1,v.distance)));if(Number.isFinite(v.minutes))setMergeMinutes(Math.min(120,Math.max(1,v.minutes)))}}catch{}},[]);
+  useEffect(()=>{try{localStorage.setItem('netra-onboard-dedupe-v1',JSON.stringify({distance:mergeDistance,minutes:mergeMinutes}))}catch{}},[mergeDistance,mergeMinutes]);
+  useEffect(()=>{const id=window.setInterval(()=>setTrafficHistory(old=>[...old.slice(-59),trafficRef.current]),1000);return()=>window.clearInterval(id)},[]);
+  useEffect(()=>{if(!gpsOn)return;setGpsTrail([]); if(!navigator.geolocation){setGpsMessage('GPS unavailable in this browser');return}const id=navigator.geolocation.watchPosition(p=>{const at=Date.now(),point={latitude:p.coords.latitude,longitude:p.coords.longitude,at};setGps({latitude:p.coords.latitude,longitude:p.coords.longitude,accuracy:p.coords.accuracy,speed:p.coords.speed,heading:p.coords.heading,at});setGpsMessage('GPS connected')},e=>{setGps(null);setGpsMessage(e.code===1?'Location permission denied':e.code===2?'GPS signal unavailable':'GPS timed out')},{enableHighAccuracy:true,maximumAge:5000,timeout:15000});return()=>{navigator.geolocation.clearWatch(id);setGps(null);setGpsTrail([])}},[gpsOn]);
+  const [monitor,setMonitor]=useState<Monitor|null>(null);
+  const [hidden,setHidden]=useState<string[]>([]);
+  const [filter,setFilter]=useState('all');
+  const [storageError,setStorageError]=useState('');
+  const confirmations=useRef(new Confirmations());
+  const freshGps=gps && Date.now()-gps.at<=30000 ? gps : null;
+  function onObserved(boxes:LiveBox[],lane:Lane,threshold:number,live:boolean) {
+    if(!live)return;
+    const confirmed=confirmations.current.observe(boxes,lane,performance.now(),threshold,!!freshGps&&!!busId.trim()&&dbReady);
+    if(!freshGps)return;
+    for(const box of confirmed){
+      const event=roadEvent(box,freshGps,busId,route);
+      void saveEvent(event,{radius:mergeDistance,minutes:mergeMinutes}).then(saved=>{
+        if(saved)setEvents(old=>[event,...old]);
+      }).catch(()=>{confirmations.current.reset();setStorageError('Could not save the event on this device.')});
+    }
+  }
+  async function updateStatus(event:EventRecord,status:EventRecord['status']){
+    const next={...event,status,synced:false};
+    try {
+      await saveEvent(next);
+      setEvents(old=>old.map(x=>x.id===event.id?next:x));
+    } catch {setStorageError('Status change could not be saved.')}
+  }
+  function exportCsv(){
+    const columns:(keyof EventRecord)[]=['id','type','subtype','severity','confidence','trackId','busId','route','lat','lng','accuracyM','gpsAgeS','speed','heading','time','status','delivery','synced'];
+    const rows=[columns,...events.map(e=>columns.map(k=>e[k]))];
+    const blob=new Blob([rows.map(r=>r.map(x=>'"'+String(x??'').replaceAll('"','""')+'"').join(',')).join('\n')],{type:'text/csv'});
+    const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='netra-onboard-events.csv';a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  }
+  useEffect(()=>{ confirmations.current.reset(); },[busId,route]);
+  const openSOS=(e:EventRecord)=>e.type==='sos' && e.status!=='resolved' && e.delivery?.toLowerCase()!=='cancelled';
+  const log=events.filter(e=>openSOS(e)||(Date.now()-Date.parse(e.time)<300000 && (filter==='all'||filter===e.type)))
+    .sort((a,b)=>Number(openSOS(b))-Number(openSOS(a)));
+  const roadReading=reading(detectors[1],monitor);
+  const damageReading=roadReading.state==='Off'?reading(detectors[2],monitor):roadReading;
+  const trafficReady=reading(detectors[0],monitor).count!==undefined;
+  trafficRef.current=trafficReady?trafficTotal:null;
+  const savingMessage=storageError || (monitor&&!monitor.driver ? monitor.replay?'Local video · Preview only. No location records saved.':
+    !freshGps?(gpsOn?'Not saved: no fresh GPS fix':'Not saved: GPS is off'):!busId.trim()?'Enter a Bus ID to save road events.':'':'');
+  const strip=<>
+    <div className={styles.strip} role="group" aria-label="Detection overlays">
+      {detectors.map(f=>{
+        const {state,count,reason}=reading(f,monitor);
+        const shown=!hidden.includes(f.id);
+        return <button key={f.id} type="button" aria-pressed={shown} title={reason+' · '+(shown?'Hide':'Show')+' overlay'}
+          onClick={()=>setHidden(old=>shown?[...old,f.id]:old.filter(id=>id!==f.id))} data-state={state}>
+          <f.icon size={17} color={shown?f.color:undefined}/>
+          <b>{f.name}</b>
+          {f.id!=='divider'&&<strong>{count??'—'}</strong>}
+          <small>{state}{!shown?' · Hidden':''}</small>
+        </button>;
+      })}
+    </div>
+    {savingMessage&&<p className={styles.saving} role="status">{savingMessage}</p>}
+  </>;
+  function openMenu() {
+    setConfigOpen(false);
+    drawer.current?.showModal();
+    setDrawerOpen(true);
+  }
+
+  function closeMenu() {
+    drawer.current?.close();
+    setDrawerOpen(false);
+    menuButton.current?.focus({ preventScroll: true });
+  }
+
+  function openDetectionSettings() {
+    // Expand before native fragment navigation, so the heading stays in view.
+    const target = document.getElementById('detection-settings');
+    if (target instanceof HTMLDetailsElement) target.open = true;
+    closeMenu();
+  }
+
+  useEffect(() => {
+    const expandLinkedSettings = () => {
+      if (window.location.hash !== '#detection-settings') return;
+      const target = document.getElementById('detection-settings');
+      if (target instanceof HTMLDetailsElement && !target.open) {
+        target.open = true;
+        target.scrollIntoView({ block: 'start' });
+      }
+    };
+    expandLinkedSettings();
+    window.addEventListener('hashchange', expandLinkedSettings);
+    return () => window.removeEventListener('hashchange', expandLinkedSettings);
+  }, []);
+
+  useEffect(() => {
+    if (!configOpen) return;
+    const outside = (event: Event) => {
+      if (!config.current?.contains(event.target as Node)) setConfigOpen(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setConfigOpen(false);
+      config.current?.querySelector('button')?.focus();
+    };
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('focusin', outside);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('focusin', outside);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [configOpen]);
+
+  useEffect(() => {
+    const tick = () => setNow(new Date());
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // Keep the rate tied to one continuous, monitored GPS session.
+  const coverage = !!freshGps && !!busId.trim() && !monitor?.replay && roadReading.count!==undefined;
+  useEffect(()=>{setGpsTrail([])},[busId,route,coverage]);
+  useEffect(()=>{
+    if(!coverage || !gps)return;
+    setGpsTrail(old=>{
+      const last=old.at(-1);
+      if(last && gps.at-last.at<10000)return old;
+      return [...old,gps].slice(-360);
+    });
+  },[coverage,gps,busId,route]);
+  const hourEvents=events.filter(e=>Date.now()-Date.parse(e.time)<=60*60*1000),potholeCount=hourEvents.filter(e=>label(e)==='pothole').length,crackCount=hourEvents.filter(e=>label(e)==='road crack').length;
+  const hourTrail=gpsTrail.filter(p=>Date.now()-p.at<=60*60*1000);let coveredKm=0;for(let i=1;i<hourTrail.length;i++)coveredKm+=distanceM(hourTrail[i-1],hourTrail[i])/1000;
+  const sessionStart=hourTrail[0]?.at??Infinity,sessionPotholes=hourEvents.filter(e=>label(e)==='pothole'&&e.busId===busId.trim()&&e.route===route.trim()&&Date.parse(e.time)>=sessionStart).length;
+  const potholeDensity=coveredKm>=0.1?(sessionPotholes/coveredKm).toFixed(1):'—';
+
+  return <main className={styles.shell} id="overview">
+    <header className={styles.header}>
+      <div className={styles.identity}>
+        <button ref={menuButton} className={styles.iconBtn} onClick={openMenu}
+          aria-label="Open feature menu" aria-haspopup="dialog" aria-controls="feature-menu" aria-expanded={drawerOpen}>
+          <Menu size={22} />
+        </button>
+        <a href="/onboard/" className={styles.brand}>
+          <span className={styles.logo}><Activity size={22} /></span>
+          <span><b>NETRA</b><small>ONBOARD UNIT</small></span>
+        </a>
+        <button disabled className={styles.sos} aria-label="SOS unavailable" title={sos.reason}><Siren size={17}/>SOS</button>
+      </div>
+      <span className={styles.clock}>
+        {now ? now.toLocaleTimeString('en-IN', { hour12: false }) : '--:--:--'}
+        <small>{now ? now.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'}</small>
+      </span>
+      <div className={styles.fields}>
+        <label>BUS ID<input value={busId} onChange={e => setBusId(e.target.value.toUpperCase())} placeholder="Enter bus ID" maxLength={40} /></label>
+        <label>ROUTE<input value={route} onChange={e => setRoute(e.target.value)} placeholder="Enter route" maxLength={100} /></label>
+      </div>
+      <span className={styles.net}>
+        {networkOnline ? <Cloud size={16}/> : <WifiOff size={16}/>}
+        {networkOnline ? 'Network online' : 'Network offline'}
+      </span>
+      <button className={styles.gpsButton} onClick={() => setGpsOn(v => !v)} aria-pressed={gpsOn}>
+        <MapPin size={17}/>{gpsOn ? gpsMessage : 'Enable GPS'}
+      </button>
+      <div className={styles.configWrap} ref={config}>
+        <button className={styles.iconBtn} onClick={() => setConfigOpen(v => !v)} aria-expanded={configOpen} aria-label="Configuration">
+          <Settings2 size={20} />
+        </button>
+        {configOpen && <div className={styles.config}>
+          <b>Configuration</b>
+          <span>Camera access is requested when you select Camera.</span>
+          <span>Maps use device GPS and OpenStreetMap.</span>
+          <span>Custom models are unavailable.</span>
+          <a href="/">Open analysis workspace</a>
+        </div>}
+      </div>
+      <a className={styles.command} href="/?tab=command-center"><ShieldCheck size={17} /> Command Center</a>
+    </header>
+
+    <div className={styles.grid}>
+      <section className={`${styles.card} ${styles.videoCard}`} id="camera">
+        <div className={styles.cardHead}><div><span className={styles.eyebrow}>ROAD CAMERA</span><h2>Onboard view</h2></div><span className={styles.stream}><i /> {analysis?'ANALYSIS ACTIVE':'ANALYSIS OFF'}</span></div>
+        <LivePreview tracked onboard strip={strip} hidden={hidden} onObserved={onObserved}
+          onMonitor={value=>{
+            if(!value) confirmations.current.reset();
+            setMonitor(value);
+            setVisible(value?.mainFresh && !value.driver ? value.boxes : []);
+          }} onStats={setStats}
+          onAnalysisChange={active => {
+            setAnalysis(active);
+            if (!active) { setStats(null); setVisible([]); }
+          }}/>
+        <div className={styles.privacy}><ShieldCheck size={15} /> Events are stored locally with GPS. Snapshots stay disabled until face and number plate blurring is verified.</div>
+        <div className={styles.telemetry}><span>GPS {gps?`${gps.latitude.toFixed(5)}, ${gps.longitude.toFixed(5)} ±${Math.round(gps.accuracy)}m`:'Unavailable'}</span><span>Detector {stats?.samples?`${stats.avgDetectFps.toFixed(1)} FPS · ${stats.mean.latency.toFixed(1)} ms`:'Unavailable'}</span><span>Event cache {events.length}</span></div>
+      </section>
+
+      <aside className={styles.left}>
+        <section className={styles.card} id="traffic-density">
+          <div className={styles.cardHead}><div><span className={styles.eyebrow}>TRAFFIC DENSITY</span><h2>Road activity</h2></div><Gauge size={18} /></div>
+          <div className={styles.traffic}><strong>{trafficReady?trafficTotal:'—'}</strong><span>{trafficReady?trafficLevel:'Waiting for camera detections'}</span></div>
+          <p className={styles.vehicleList}>{trafficClasses.map(k=><span key={k}>{k} {trafficReady?(traffic[k]||0):'—'}</span>)}</p>
+          <div className={styles.trafficChart} role="img" aria-label="Traffic detections per second, trailing 60 seconds"><svg viewBox="0 0 240 54" preserveAspectRatio="none"><path d={trafficHistory.map((v,i)=>v===null?'':`${trafficHistory[i-1]!=null?'L':'M'} ${i*4} ${50-Math.min(46,v*2)}`).join(' ')} fill="none" stroke="#42c9e8" strokeWidth="2" vectorEffect="non-scaling-stroke"/></svg><span>Visible vehicles · 60 seconds</span></div>
+          <div className={styles.scale}><span>Low &lt;5</span><span>Medium 5–14</span><span>High 15–24</span><span>Congested 25+</span></div>
+        </section>
+        <section className={`${styles.card} ${styles.potholeDensity}`} id="pothole-density" aria-label="Road defect density">
+          <div className={styles.cardHead}><div><span className={styles.eyebrow}>LAST 60 MINUTES</span><h2>Pothole density</h2></div><ChartNoAxesCombined size={18}/></div>
+          <div className={styles.densityStats}><div><strong>{potholeCount}</strong><small>Pothole sightings</small></div><div><strong>{crackCount}</strong><small>Crack sightings</small></div><div><strong>{potholeDensity}</strong><small>Potholes / km</small></div></div><p>{coveredKm<0.1?'Rate requires a Bus ID and 0.10 km of GPS travel with pothole analysis active. ':`GPS trail this session: ${coveredKm.toFixed(2)} km. `}{hourEvents.some(e=>label(e)==='pothole'||label(e)==='road crack')?`Saved in the last hour: ${hourEvents.filter(e=>label(e)==='pothole'||label(e)==='road crack').length} road-defect event(s); density uses ${sessionPotholes} potholes observed in this GPS session.`:'No saved road-defect sightings in the last hour. This does not mean the road is clear.'}</p>
+        </section>
+        <section className={styles.card}>
+          <div className={styles.cardHead}><div><span className={styles.eyebrow}>ROAD DEFECTS</span><h2>Hazard detector</h2></div><AlertTriangle size={18} /></div>
+          <div className={styles.detector}><span>Potholes &amp; cracks</span><Status value={damageReading.state==='Off'?'Idle':damageReading.state==='Unavailable'?'Unavailable':'Ready'} /></div>
+          <p className={styles.note}>Experimental road damage screening. {damageReading.reason} A zero count does not mean the road is clear.</p>
+        </section>
+        <section className={styles.card} id="surroundings">
+          <div className={styles.cardHead}><div><span className={styles.eyebrow}>LAST SIGHTINGS</span><h2>Road surroundings</h2></div><ScanLine size={18}/></div>
+          {detectors.slice(4).map(f=>{
+            const last=events.find(e=>e.type===f.id);
+            const {state,reason}=reading(f,monitor);
+            return <details key={f.id} className={styles.sighting}>
+              <summary><f.icon size={16}/><span>{f.name}</span><small>{state}</small><ChevronDown size={14}/></summary>
+              <p>{reason} {f.id==='cattle'?'Cow class only. Buffalo detection is unavailable.':''}</p>
+              <p>{last?new Date(last.time).toLocaleString()+' · '+(last.lat!=null&&last.lng!=null?last.lat.toFixed(5)+', '+last.lng.toFixed(5):'Location unavailable'):'No saved sighting'}</p>
+            </details>
+          })}
+        </section>
+        <section className={styles.card}>
+          <div className={styles.cardHead}><div><span className={styles.eyebrow}>SYSTEM</span><h2>Health</h2></div><CircleHelp size={18} /></div>
+          <div className={styles.healthRow}><span><Radio size={14} /> Analysis</span><Status value={analysis?'Ready':'Idle'} /></div>
+          <div className={styles.healthRow}><span><Camera size={14} /> Camera and detector</span><Status value={stats?'Ready':'Idle'} /></div>
+          <div className={styles.healthRow}><span><MapPin size={14} /> GPS</span><Status value={gps?'Ready':gpsOn?'Unavailable':'Idle'} /></div>
+          <div className={styles.healthRow}><span><Cloud size={14} /> Offline store</span><Status value={dbReady?'Ready':'Unavailable'} /></div>
+          <div className={styles.healthRow}><span><ScanLine size={14}/> Road models</span><Status value={monitor?.mainError?'Error':!monitor||monitor.driver?'Idle':monitor.mainFresh && damageReading.count!==undefined?'Ready':'Unavailable'}/></div>
+          <div className={styles.healthRow}><span><Eye size={14}/> Driver camera</span><Status value="Unavailable"/></div>
+          <div className={styles.healthRow}><span><Volume2 size={14}/> Alert sound</span><Status value={monitor?.sound?'Ready':'Idle'}/></div>
+          <div className={styles.healthRow}><span><Siren size={14}/> SOS connection</span><Status value="Unavailable"/></div>
+          <details className={styles.debug}><summary>Cache and diagnostics <ChevronDown size={14} /></summary><p>IndexedDB events: {events.length} · AI latency: {stats?.samples?stats.mean.latency.toFixed(1)+' ms':'Unavailable'} · Memory: unavailable</p>
+          <p>Offline page · {cacheState}</p>
+          <p>Vehicles · {monitor?.mainError || (stats?stats.detectFps.toFixed(1)+' FPS':'Idle')}</p>
+          {[monitor?.road,monitor?.extended].map((s,i)=><p key={i}>{i?'Extended screening':'Road damage'} · {s?s.status+' · '+s.fps.toFixed(1)+' FPS':'Idle'}</p>)}</details>
+        </section>
+      </aside>
+
+      <aside className={styles.right}>
+        <section className={`${styles.card} ${styles.mapCard}`} id="map">
+          <div className={styles.cardHead}><div><span className={styles.eyebrow}>POSITION</span><h2>Fleet map</h2></div><MapPin size={18} /></div>
+          {gps?<OnboardMap position={[gps.latitude,gps.longitude]} events={events}/>:<div className={styles.mapBlank}><MapPin size={23} /><b>{gpsOn?gpsMessage:'Waiting for GPS'}</b><span>Enable location to show the real bus position. No sample positions are shown.</span></div>}
+          <div className={styles.mapMeta}><span>Speed {gps?.speed===null||!gps?'—':`${(gps.speed*3.6).toFixed(1)} km/h`}</span><span>Heading {gps?.heading===null||!gps?'—':`${Math.round(gps.heading)}°`}</span><span>Accuracy {gps?`${Math.round(gps.accuracy)}m`:'—'}</span></div>
+        </section>
+        <section className={styles.card} id="events">
+          <div className={styles.cardHead}><div><span className={styles.eyebrow}>LAST FIVE MINUTES</span><h2>Event log</h2></div><span className={styles.count}>{log.length}</span></div>
+          <select className={styles.filter} aria-label="Filter events by type" value={filter} onChange={e=>setFilter(e.target.value)}>
+            <option value="all">All event types</option>
+            {[...new Set([...features.map(f=>f.id),...events.map(e=>e.type)])].map(id=><option key={id} value={id}>{byType(id)?.name??id}</option>)}
+          </select>
+          <div className={styles.rows}>
+          {log.length?log.map(e=>{
+            const Icon=byType(e.type)?.icon??Activity;
+            return <div className={styles.eventRow} key={e.id}>
+              <b><Icon size={16}/> {label(e)}</b>
+              <small>{new Date(e.time).toLocaleTimeString()} · {e.lat!=null&&e.lng!=null?e.lat.toFixed(4)+', '+e.lng.toFixed(4):'Location unavailable'} · {e.confidence===null?'Unscored':Math.round(e.confidence*100)+'%'}</small>
+              {e.type==='sos'?<small>{e.delivery??'Delivery unknown'}</small>:
+              <select aria-label={'Status for '+label(e)} value={e.status} onChange={x=>void updateStatus(e,x.target.value as EventRecord['status'])}>
+                <option value="new">New</option><option value="reported">Reported</option><option value="resolved">{e.type==='garbage'?'Cleaned':'Resolved'}</option>
+              </select>}
+            </div>;
+          }):<div className={styles.empty}><Activity size={17}/><span>{filter==='all'?'No detected events':'No matching events'}</span><small>{freshGps?'Confirmed road events appear here.':'Enable GPS to location tag and save events.'}</small></div>}
+          </div>
+        </section>
+        <section className={styles.card} id="driver-watch">
+          <div className={styles.cardHead}><div><span className={styles.eyebrow}>DRIVER SAFETY</span><h2>Driver watch</h2></div><Eye size={18}/></div>
+          <div className={styles.detector}><span>Not monitoring</span><Status value="Unavailable"/></div>
+          <p className={styles.note}>{driver.reason} Monitoring is an aid and cannot replace rest.</p>
+        </section>
+        <section className={styles.card} id="sos-status">
+          <div className={styles.cardHead}><div><span className={styles.eyebrow}>EMERGENCY</span><h2>SOS status</h2></div><Siren size={18}/></div>
+          <Status value="Unavailable"/>
+          <p className={styles.note}>{sos.reason} No SOS can be sent from this panel.</p>
+        </section>
+      </aside>
+    </div>
+
+    <section className={`${styles.card} ${styles.garbage}`} id="garbage">
+      <div className={styles.cardHead}><div><span className={styles.eyebrow}>MUNICIPAL REPORTING</span><h2>Garbage intelligence</h2></div><Status value={reading(detectors[3],monitor).count===undefined?'Unavailable':'Ready'} /></div>
+      <div className={styles.garbageGrid}><div><b>{events.filter(e=>e.type==='garbage'&&e.status==='new').length}</b><span>New events</span></div><div><b>{events.filter(e=>e.type==='garbage'&&e.status==='reported').length}</b><span>Reported</span></div><div><b>{events.filter(e=>e.type==='garbage'&&e.status==='resolved').length}</b><span>Cleaned</span></div><div className={styles.garbageEmpty}><p>Garbage and litter screening is experimental. Trained custom classes and privacy-safe snapshots are unavailable.</p><div className={styles.dedupe}><label>Merge radius (m)<input type="number" min="1" max="100" value={mergeDistance} onChange={e=>setMergeDistance(Math.min(100,Math.max(1,Number(e.target.value)||1)))}/></label><label>Window (min)<input type="number" min="1" max="120" value={mergeMinutes} onChange={e=>setMergeMinutes(Math.min(120,Math.max(1,Number(e.target.value)||1)))}/></label></div><button className={styles.export} onClick={exportCsv}><Download size={14}/> Export events CSV</button></div></div>
+    </section>
+    <footer className={styles.footer}><span>NETRA · ONBOARD UNIT</span><span><i /> NO DEMO DATA · REAL DEVICE DATA ONLY</span></footer>
+    <dialog ref={drawer} id="feature-menu" className={styles.drawer} aria-labelledby="menu-title"
+      onCancel={event => { event.preventDefault(); closeMenu(); }}
+      onClick={event => { if (event.target === event.currentTarget) closeMenu(); }}>
+      <nav aria-label="Onboard navigation">
+        <div className={styles.drawerHead}>
+          <div><span className={styles.eyebrow}>NETRA NAVIGATION</span><h2 id="menu-title">Feature menu</h2></div>
+          <button className={styles.iconBtn} onClick={closeMenu} aria-label="Close feature menu"><X size={21}/></button>
+        </div>
+        <div className={styles.drawerGroup}>
+          <span>ONBOARD</span>
+          <a href="#overview" onClick={closeMenu}><Activity size={18}/> Overview</a>
+          <a href="#camera" onClick={closeMenu}><Camera size={18}/> Camera and AI analysis</a>
+          <a href="#detection-settings" onClick={openDetectionSettings}><SlidersHorizontal size={18}/> Detection settings</a>
+        </div>
+        <div className={styles.drawerGroup}>
+          <span>ROAD INTELLIGENCE</span>
+          <a href="#traffic-density" onClick={closeMenu}><Gauge size={18}/> Traffic density</a>
+          <a href="#pothole-density" onClick={closeMenu}><AlertTriangle size={18}/> Potholes and cracks</a>
+          <a href="#garbage" onClick={closeMenu}><ChartNoAxesCombined size={18}/> Garbage intelligence</a>
+        </div>
+        <div className={styles.drawerGroup}>
+          <span>FLEET AND RECORDS</span>
+          <a href="#map" onClick={closeMenu}><MapPin size={18}/> GPS and event map</a>
+          <a href="#events" onClick={closeMenu}><Activity size={18}/> Event log</a>
+          <a href="/bus/" onClick={closeMenu}><Bus size={18}/> Public bus tracker</a>
+          <a href="/?tab=command-center" onClick={closeMenu}><ShieldCheck size={18}/> Command Center</a>
+          <a href="/" onClick={closeMenu}><SlidersHorizontal size={18}/> Full analysis workspace</a>
+        </div>
+        <p className={styles.drawerFoot}>Live values appear only when a camera, GPS or authorized feed provides them.</p>
+      </nav>
+    </dialog>
+  </main>;
+}

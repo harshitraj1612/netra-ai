@@ -14,7 +14,8 @@ ROAD = {"pothole":"pothole.pt", "waterlogging":"waterlogging.pt",
 VEHICLES = {"car", "truck", "bus", "motorcycle", "bicycle"}
 WEIGHTS = {"COCO vehicles and cattle":"yolo11n.pt", **ROAD,
            "Road damage (pothole & crack)":"road-damage.onnx",
-           "Driver facial landmarks":"face_landmarker.task", "Phone use":"phone-use.pt", MODEL_NAME:MODEL_FILE}
+           "Driver facial landmarks":"face_landmarker.task", "Phone use":"phone-use.pt", MODEL_NAME:MODEL_FILE,
+           "Custom road and animal classes":"netra-custom.pt"}
 
 def fingerprint(file):
     try:
@@ -48,6 +49,7 @@ class Detector:
         self.face = None
         self.road_damage = None
         self.hazard = None
+        self.custom = None
         self.hazard_time = -1e9
         self.eye_start = self.mouth_start = None
         specs = ({"COCO vehicles and cattle":"yolo11n.pt", **ROAD}
@@ -69,6 +71,14 @@ class Detector:
             except Exception as exc:
                 self.status[name] = "Model error: " + str(exc)[:250]
         if camera=="Road":
+            custom_path=MODELS/"netra-custom.pt"
+            if custom_path.is_file():
+                try:
+                    from ultralytics import YOLO
+                    self.custom=YOLO(str(custom_path),task="detect")
+                    self.status["Custom road and animal classes"]="Loaded"
+                except Exception as exc:self.status["Custom road and animal classes"]="Model error: "+str(exc)[:250]
+            else:self.status["Custom road and animal classes"]="Model not installed"
             path=MODELS/"road-damage.onnx"
             if path.is_file():
                 try:
@@ -127,6 +137,13 @@ class Detector:
                 detections.append({"type":label,"confidence":float(b.conf.item()),
                     "box":[int(x) for x in b.xyxy[0].tolist()],
                     "severity":"Review", "depth_cm":None,"source":name})
+        if self.custom:
+            mapping={"garbage_litter":"garbage / litter","garbage":"garbage / litter","litter":"garbage / litter","stray_dog":"dog","dog":"dog","goat":"possible goat","other_animal":"possible other animal","cattle":"cattle","cow":"cattle","pothole":"pothole"}
+            result=self.custom.predict(frame,conf=.3,imgsz=640,device="cpu",verbose=False)[0]
+            for b in result.boxes:
+                label=mapping.get(str(result.names[int(b.cls.item())]).strip().lower().replace(" ","_"))
+                if not label:continue
+                detections.append({"type":label,"confidence":float(b.conf.item()),"box":[int(x) for x in b.xyxy[0].tolist()],"severity":"Review","depth_cm":None,"source":"Custom YOLO"})
         if self.road_damage:
             detections.extend(e for e in self.road_damage.infer(frame) if e["type"]!="pothole" or not any(name=="pothole" for name,_ in self.models))
         # Heavy zero-shot screening is limited to one sample every two video seconds.

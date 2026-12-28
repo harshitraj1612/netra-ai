@@ -4,6 +4,8 @@ import math
 import cv2
 
 ROAD_PROMPTS = {
+    "pile of roadside garbage":"possible garbage", "scattered litter on road":"possible garbage",
+    "heap of discarded waste":"possible garbage", "overflowing garbage on roadside":"possible garbage",
     "flooded road":"possible waterlogging", "standing water on road":"possible waterlogging",
     "open roadside drain":"possible open drain", "uncovered drainage ditch":"possible open drain",
     "road median barrier":"road divider sighting", "concrete road divider":"road divider sighting",
@@ -11,14 +13,21 @@ ROAD_PROMPTS = {
     "roadside boundary wall":"road boundary sighting", "roadside guardrail":"road boundary sighting",
     "broken roadside boundary wall":"possible boundary damage", "damaged roadside guardrail":"possible boundary damage",
     "water buffalo":"possible cattle", "cow":"possible cattle", "bull":"possible cattle",
-    "pile of roadside garbage":"possible garbage", "scattered litter on road":"possible garbage",
-    "heap of discarded waste":"possible garbage", "overflowing garbage on roadside":"possible garbage",
+    "goat":"possible goat", "a goat on the road":"possible goat",
+    "animal on the roadside":"possible other animal", "stray animal":"possible other animal",
+    "dog on the road":"dog", "stray dog":"dog",
+    "auto rickshaw":"auto-rickshaw", "auto-rickshaw":"auto-rickshaw",
+    "three wheeled auto rickshaw":"auto-rickshaw",
+    "garbage on the road":"garbage / litter", "litter on the road":"garbage / litter",
+    "trash on the road":"garbage / litter",
 }
 DRIVER_PROMPTS = {"person holding a mobile phone":"possible driver phone use",
                   "person talking on a mobile phone":"possible driver phone use"}
 CUSTOM = {"possible waterlogging":"waterlogging", "possible open drain":"open drain",
           "possible divider damage":"divider damage", "possible boundary damage":"boundary damage",
-          "possible driver phone use":"Phone use"}
+          "possible driver phone use":"Phone use", "possible goat":"goat",
+          "possible other animal":"other animal", "dog":"dog",
+          "auto-rickshaw":"auto-rickshaw", "garbage / litter":"garbage"}
 MODEL_NAME = "Grounding DINO hazard screening"
 MODEL_FILE = "grounding-dino/model.safetensors"
 def normalize(s):

@@ -22,6 +22,13 @@ services:
       PGPASSWORD: ${FLEET_DB_PASSWORD:?Set FLEET_DB_PASSWORD in .env.fleet}
       FLEET_ADMIN_USER: ${FLEET_ADMIN_USER:-admin}
       FLEET_ADMIN_PASSWORD: ${FLEET_ADMIN_PASSWORD:?Set FLEET_ADMIN_PASSWORD in .env.fleet}
+      GTFS_STATIC_DIR: ${GTFS_STATIC_DIR:-/gtfs}
+      GTFS_RT_VEHICLE_POSITIONS_URL: ${GTFS_RT_VEHICLE_POSITIONS_URL:-}
+      GTFS_RT_TRIP_UPDATES_URL: ${GTFS_RT_TRIP_UPDATES_URL:-}
+      GTFS_RT_ALERTS_URL: ${GTFS_RT_ALERTS_URL:-}
+      GTFS_RT_API_KEY: ${GTFS_RT_API_KEY:-}
+    volumes:
+      - ${GTFS_STATIC_HOST_DIR:-./gtfs}:/gtfs:ro
     depends_on:
       postgres:
         condition: service_healthy

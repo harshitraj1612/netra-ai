@@ -3,6 +3,7 @@ import {randomBytes,randomUUID,createHash,scryptSync,timingSafeEqual} from 'node
 import {readFile} from 'node:fs/promises';
 import pg from 'pg';
 import {WebSocketServer,WebSocket} from 'ws';
+import {handlePublicBus} from './bus-data.mjs';
 const {Pool}=pg;
 const password=process.env.FLEET_ADMIN_PASSWORD||'';
 if(password.length<16||!process.env.PGPASSWORD)throw Error('Set FLEET_ADMIN_PASSWORD (16+ characters) and PGPASSWORD');
@@ -47,6 +48,7 @@ const server=http.createServer(async(req,res)=>{
   const url=new URL(req.url,'http://local'),p=url.pathname,m=req.method;
   if(p==='/fleet-api/health'&&m==='GET'){await pool.query('SELECT 1');return send(res,200,{status:'ok'})}
   if(!originOK(req))return send(res,403,{error:'Origin not allowed'});
+  if(p.startsWith('/fleet-api/public-bus/')&&m==='GET'){const result=await handlePublicBus(url);return send(res,result.status,result.data,{'Cache-Control':'public, max-age=15, stale-while-revalidate=30'})}
   if(p==='/fleet-api/login'&&m==='POST'){
    if(!rate(req))return send(res,429,{error:'Too many login attempts; retry in one minute'});
    const d=await body(req),pw=typeof d.password==='string'&&d.password.length<=512?d.password:'';

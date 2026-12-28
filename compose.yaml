@@ -8,6 +8,8 @@ services:
       DATA_DIR: /data
       MODEL_DIR: /models
       NETRA_INSTALL_MODELS: ${NETRA_INSTALL_MODELS:-0}
+      NETRA_ADMIN_USER: ${FLEET_ADMIN_USER:-admin}
+      NETRA_ADMIN_PASSWORD: ${FLEET_ADMIN_PASSWORD:-}
     healthcheck:
       test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health')"]
       interval: 10s

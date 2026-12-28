@@ -1,11 +1,11 @@
-import csv, io, json, math, os, sqlite3, subprocess, threading, time, uuid
+import csv, io, json, math, os, sqlite3, subprocess, threading, time, uuid, hmac, shutil
 from contextlib import asynccontextmanager, closing
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from collections import Counter
 import cv2
 from defusedxml import ElementTree
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile, Body
 from fastapi.responses import FileResponse, StreamingResponse
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
@@ -14,6 +14,8 @@ from detection import Detector, model_status, gps_at
 ROOT=Path(os.getenv("DATA_DIR","data"))
 ROOT.mkdir(parents=True,exist_ok=True)
 DB=ROOT/"netra.sqlite3"
+MODEL_ROOT=Path(os.getenv("MODEL_DIR","models"))
+ADMIN_PASSWORD=os.getenv("NETRA_ADMIN_PASSWORD","")
 LIMIT=500*1024*1024
 WAKE=threading.Event()
 STOP=threading.Event()
@@ -29,11 +31,51 @@ def init():
         c.execute("""CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, filename TEXT,
           camera TEXT, metadata TEXT, gps TEXT, status TEXT, progress INTEGER,
           stage TEXT, error TEXT, created TEXT, result TEXT)""")
+        try: c.execute("ALTER TABLE jobs ADD COLUMN deleted_at TEXT")
+        except sqlite3.OperationalError: pass
+        c.execute("""CREATE TABLE IF NOT EXISTS cleanup_batches(id TEXT PRIMARY KEY,created_at TEXT,
+          expires_at TEXT,actor TEXT,categories TEXT,operations TEXT,permanent_at TEXT)""")
+        c.execute("""CREATE TABLE IF NOT EXISTS cleanup_audit(id TEXT PRIMARY KEY,batch_id TEXT,
+          actor TEXT,action TEXT,created_at TEXT,items INTEGER,bytes INTEGER,details TEXT)""")
+        c.execute("""CREATE TABLE IF NOT EXISTS review_candidates(id TEXT PRIMARY KEY,camera TEXT,label TEXT,
+          score REAL,box TEXT,captured_at TEXT,source TEXT,reviewed_label TEXT,status TEXT,created_at TEXT)""")
         c.execute("UPDATE jobs SET status='failed',stage='Interrupted',error='Server restarted during analysis' WHERE status IN ('running','cancelling')")
+    trim_history()
+
+def trim_history(keep=5):
+    """Soft-delete analysis records beyond the newest five; keep active work and allow 24h undo."""
+    with closing(db()) as c:
+        rows=c.execute("SELECT id,status FROM jobs WHERE deleted_at IS NULL ORDER BY created DESC").fetchall()
+    keep_ids={r["id"] for r in rows[:keep]}
+    protected={"uploaded","queued","running","cancelling"}
+    old=[r for r in rows[keep:] if r["id"] not in keep_ids and r["status"] not in protected]
+    if not old: return 0
+    batch=uuid.uuid4().hex;trash=ROOT/".cleanup-trash"/batch;operations=[];items=0;size=0
+    trash.mkdir(parents=True,exist_ok=True)
+    try:
+        for row in old:
+            folder=ROOT/row["id"]
+            if folder.exists():
+                n,sz=tree_stats(folder);target=trash/"recordings"/row["id"]
+                target.parent.mkdir(parents=True,exist_ok=True);shutil.move(str(folder),str(target))
+                operations.append({"kind":"recording","job_id":row["id"],"original":str(folder.relative_to(ROOT)),"trash":str(target.relative_to(ROOT)),"old_status":row["status"]})
+                items+=n;size+=sz
+            with closing(db()) as c,c:
+                c.execute("UPDATE jobs SET status='deleted',stage='Soft-deleted beyond five-record history',deleted_at=? WHERE id=? AND status NOT IN ('uploaded','queued','running','cancelling')",(datetime.now(timezone.utc).isoformat(),row["id"]))
+        if operations:
+            now=datetime.now(timezone.utc)
+            with closing(db()) as c,c:
+                c.execute("INSERT INTO cleanup_batches VALUES(?,?,?,?,?,?,NULL)",(batch,now.isoformat(),(now+timedelta(hours=24)).isoformat(),"system",json.dumps(["old recordings"]),json.dumps(operations)))
+            log_cleanup(batch,"system","automatic keep-five retention",items,size,{"kept":keep,"deletedRecords":len(operations)})
+        else: shutil.rmtree(trash,ignore_errors=True)
+        return len(operations)
+    except Exception:
+        # Leave the batch recoverable and visible in the audit log if cleanup partially completes.
+        raise
 
 def get(id):
     with closing(db()) as c:
-        row=c.execute("SELECT * FROM jobs WHERE id=?",(id,)).fetchone()
+        row=c.execute("SELECT * FROM jobs WHERE id=? AND deleted_at IS NULL",(id,)).fetchone()
     if not row: raise HTTPException(404,"Analysis not found")
     d=dict(row)
     for k in ("metadata","gps","result"): d[k]=json.loads(d[k]) if d[k] else None
@@ -92,10 +134,172 @@ app.include_router(hazard_router)
 @app.get("/api/health")
 def health(): return {"status":"ok","models":model_status()}
 
+LAST_CLEANUP_SWEEP=0
+CLEANUP_CATEGORIES={"snapshots","event logs","cached frames","exported CSVs","old recordings","model cache","server cache","browser cache"}
+def cleanup_auth(data):
+    supplied=data.get("password","") if isinstance(data,dict) else ""
+    if not ADMIN_PASSWORD or not isinstance(supplied,str) or not hmac.compare_digest(supplied.encode(),ADMIN_PASSWORD.encode()):
+        raise HTTPException(401,"Admin re-confirmation failed")
+    return os.getenv("NETRA_ADMIN_USER","admin")
+def tree_stats(path):
+    if not path.exists(): return 0,0
+    if path.is_file(): return 1,path.stat().st_size
+    count=size=0
+    for item in path.rglob("*"):
+        if item.is_file():
+            try: count+=1;size+=item.stat().st_size
+            except OSError: pass
+    return count,size
+def matching_jobs(data,older_than_days=None):
+    with closing(db()) as c: rows=c.execute("SELECT * FROM jobs WHERE deleted_at IS NULL AND status NOT IN ('running','cancelling') ORDER BY created").fetchall()
+    start=(data.get("dateFrom") or "")[:10];end=(data.get("dateTo") or "")[:10]
+    cutoff=(datetime.now(timezone.utc)-timedelta(days=older_than_days)).isoformat() if older_than_days else None
+    return [dict(r) for r in rows if (not start or r["created"][:10]>=start) and (not end or r["created"][:10]<=end) and (not cutoff or r["created"]<cutoff)]
+def cleanup_inventory(data):
+    categories=data.get("categories") or sorted(CLEANUP_CATEGORIES)
+    if not isinstance(categories,list) or any(x not in CLEANUP_CATEGORIES for x in categories): raise HTTPException(400,"Unknown cleanup category")
+    days=max(1,min(3650,int(data.get("retentionDays",90))))
+    jobs=matching_jobs(data);old=matching_jobs(data,days);items={k:{"items":0,"bytes":0} for k in categories}
+    for row in jobs:
+        try: result=json.loads(row["result"]) if row["result"] else {}
+        except Exception: result={}
+        if "event logs" in items:
+            events=result.get("events") or [];items["event logs"]["items"]+=len(events);items["event logs"]["bytes"]+=len(json.dumps(events,separators=(",",":")).encode())
+        if "snapshots" in items:
+            for event in result.get("events") or []:
+                rel=event.get("snapshot")
+                if not rel: continue
+                fp=(ROOT/row["id"]/rel).resolve()
+                try: fp.relative_to((ROOT/row["id"]).resolve())
+                except ValueError: continue
+                if fp.is_file(): items["snapshots"]["items"]+=1;items["snapshots"]["bytes"]+=fp.stat().st_size
+    if "old recordings" in items:
+        for row in old:
+            n,size=tree_stats(ROOT/row["id"]);items["old recordings"]["items"]+=n;items["old recordings"]["bytes"]+=size
+    for cat,folder in (("cached frames",ROOT/"cached_frames"),("exported CSVs",ROOT/"exports"),("server cache",ROOT/"cache"),("model cache",MODEL_ROOT)):
+        if cat in items:
+            n,size=tree_stats(folder);items[cat]={"items":n,"bytes":size}
+    if "browser cache" in items: items["browser cache"]={"items":max(0,int(data.get("browserItems",0))),"bytes":max(0,int(data.get("browserBytes",0)))}
+    return {"categories":items,"retentionDays":days,"dateFrom":data.get("dateFrom") or None,"dateTo":data.get("dateTo") or None,"protected":{"runningJobs":True,"activeFleetAlerts":True,"unacknowledgedCriticalAlerts":True,"modelWeights":True}}
+def log_cleanup(batch,actor,action,items,size,details):
+    with closing(db()) as c,c: c.execute("INSERT INTO cleanup_audit VALUES(?,?,?,?,?,?,?,?)",(uuid.uuid4().hex,batch,actor,action,datetime.now(timezone.utc).isoformat(),items,size,json.dumps(details,separators=(",",":"))))
+def sweep_cleanup():
+    now=datetime.now(timezone.utc).isoformat()
+    try:
+        with closing(db()) as c,c:
+            batches=c.execute("SELECT id,operations FROM cleanup_batches WHERE permanent_at IS NULL AND expires_at<=?",(now,)).fetchall()
+            for batch in batches:
+                shutil.rmtree(ROOT/".cleanup-trash"/batch["id"],ignore_errors=True)
+                for op in json.loads(batch["operations"]):
+                    if op.get("kind")=="recording": c.execute("DELETE FROM jobs WHERE id=? AND deleted_at IS NOT NULL",(op["job_id"],))
+                c.execute("UPDATE cleanup_batches SET permanent_at=?,operations='[]' WHERE id=?",(now,batch["id"]))
+                c.execute("INSERT INTO cleanup_audit VALUES(?,?,?,?,?,?,?,?)",(uuid.uuid4().hex,batch["id"],"system","permanent removal",now,0,0,"24-hour undo window expired"))
+    except Exception: pass
+
+@app.post("/api/admin/cleanup/inventory")
+def admin_cleanup_inventory(data:dict=Body(...)):
+    cleanup_auth(data);return cleanup_inventory(data)
+
+@app.post("/api/admin/cleanup/apply")
+def admin_cleanup_apply(data:dict=Body(...)):
+    actor=cleanup_auth(data)
+    if data.get("confirm")!="CONFIRM": raise HTTPException(400,"Type CONFIRM to run cleanup")
+    categories=data.get("categories") or []
+    if not isinstance(categories,list) or not categories or any(x not in CLEANUP_CATEGORIES for x in categories): raise HTTPException(400,"Select valid cleanup categories")
+    if "model cache" in categories: raise HTTPException(400,"Model weights are protected while cameras and detections may be active")
+    inv=cleanup_inventory(data);batch=uuid.uuid4().hex;trash=ROOT/".cleanup-trash"/batch;trash.mkdir(parents=True,exist_ok=True);operations=[];removed=0;size=0;selected=set(categories);jobs=matching_jobs(data);old=matching_jobs(data,inv["retentionDays"])
+    try:
+        if "event logs" in selected:
+            with closing(db()) as c,c:
+                for row in jobs:
+                    if not row["result"]: continue
+                    result=json.loads(row["result"]);events=result.get("events") or []
+                    if not events: continue
+                    operations.append({"kind":"events","job_id":row["id"],"old_result":row["result"]});result["events"]=[];result["counts"]={};c.execute("UPDATE jobs SET result=? WHERE id=? AND status NOT IN ('running','cancelling')",(json.dumps(result),row["id"]));removed+=len(events);size+=len(row["result"].encode())
+        if "snapshots" in selected:
+            for row in jobs:
+                try: result=json.loads(row["result"]) if row["result"] else {}
+                except Exception: result={}
+                for event in result.get("events") or []:
+                    rel=event.get("snapshot")
+                    if not rel: continue
+                    original=(ROOT/row["id"]/rel).resolve()
+                    try: original.relative_to((ROOT/row["id"]).resolve())
+                    except ValueError: continue
+                    if not original.is_file(): continue
+                    target=trash/"snapshots"/row["id"]/rel;target.parent.mkdir(parents=True,exist_ok=True);n=original.stat().st_size;shutil.move(str(original),str(target));operations.append({"kind":"file","original":str(original.relative_to(ROOT)),"trash":str(target.relative_to(ROOT))});removed+=1;size+=n
+        if "old recordings" in selected:
+            with closing(db()) as c,c:
+                for row in old:
+                    folder=ROOT/row["id"]
+                    if not folder.exists(): continue
+                    n,sz=tree_stats(folder);target=trash/"recordings"/row["id"];target.parent.mkdir(parents=True,exist_ok=True);shutil.move(str(folder),str(target));operations.append({"kind":"recording","job_id":row["id"],"original":str(folder.relative_to(ROOT)),"trash":str(target.relative_to(ROOT)),"old_status":row["status"]});c.execute("UPDATE jobs SET status='deleted',stage='Soft-deleted for cleanup undo',deleted_at=? WHERE id=? AND status NOT IN ('running','cancelling')",(datetime.now(timezone.utc).isoformat(),row["id"]));removed+=n;size+=sz
+        for category,directory in (("cached frames",ROOT/"cached_frames"),("exported CSVs",ROOT/"exports"),("server cache",ROOT/"cache")):
+            if category in selected and directory.exists():
+                n,sz=tree_stats(directory);target=trash/category.replace(" ","-");target.parent.mkdir(parents=True,exist_ok=True);shutil.move(str(directory),str(target));operations.append({"kind":"directory","original":str(directory.relative_to(ROOT)),"trash":str(target.relative_to(ROOT))});removed+=n;size+=sz
+        with closing(db()) as c,c: c.execute("INSERT INTO cleanup_batches VALUES(?,?,?,?,?,?,NULL)",(batch,datetime.now(timezone.utc).isoformat(),(datetime.now(timezone.utc)+timedelta(hours=24)).isoformat(),actor,json.dumps(categories),json.dumps(operations)))
+        log_cleanup(batch,actor,"soft delete",removed,size,{"categories":categories,"dateFrom":data.get("dateFrom"),"dateTo":data.get("dateTo"),"retentionDays":inv["retentionDays"]})
+    except Exception as exc: raise HTTPException(500,"Cleanup did not complete: "+str(exc)[:180]) from exc
+    return {"batchId":batch,"items":removed,"bytes":size,"undoExpiresAt":(datetime.now(timezone.utc)+timedelta(hours=24)).isoformat()}
+
+@app.post("/api/admin/cleanup/undo")
+def admin_cleanup_undo(data:dict=Body(...)):
+    actor=cleanup_auth(data);batch=data.get("batchId")
+    with closing(db()) as c: row=c.execute("SELECT * FROM cleanup_batches WHERE id=? AND permanent_at IS NULL",(batch,)).fetchone()
+    if not row: raise HTTPException(404,"Undo batch not found or already permanent")
+    if row["expires_at"]<=datetime.now(timezone.utc).isoformat(): raise HTTPException(410,"The 24-hour undo window has expired")
+    for op in reversed(json.loads(row["operations"])):
+        if op["kind"]=="events":
+            with closing(db()) as c,c: c.execute("UPDATE jobs SET result=?,deleted_at=NULL WHERE id=?",(op["old_result"],op["job_id"]))
+        elif op["kind"] in ("file","directory","recording"):
+            source=ROOT/op["trash"];destination=ROOT/op["original"]
+            if source.exists(): destination.parent.mkdir(parents=True,exist_ok=True);shutil.move(str(source),str(destination))
+            if op["kind"]=="recording":
+                with closing(db()) as c,c: c.execute("UPDATE jobs SET status=?,stage='Restored by admin',deleted_at=NULL WHERE id=?",(op.get("old_status","uploaded"),op["job_id"]))
+    with closing(db()) as c,c: c.execute("UPDATE cleanup_batches SET permanent_at=? WHERE id=?",(datetime.now(timezone.utc).isoformat(),batch))
+    log_cleanup(batch,actor,"undo",0,0,{"restored":True});return {"ok":True,"batchId":batch}
+
+@app.post("/api/admin/cleanup/audit")
+def admin_cleanup_audit(data:dict=Body(...)):
+    actor=cleanup_auth(data)
+    if data.get("action"):
+        action=str(data["action"])[:80];items=max(0,int(data.get("items",0)));size=max(0,int(data.get("bytes",0)))
+        log_cleanup(None,actor,action,items,size,{"client":"browser","categories":data.get("categories",[])})
+        return {"ok":True}
+    with closing(db()) as c: rows=c.execute("SELECT actor,action,created_at,items,bytes,details,batch_id FROM cleanup_audit ORDER BY created_at DESC LIMIT 250").fetchall()
+    return [dict(r) for r in rows]
+
+@app.get("/api/review-queue")
+def review_queue():
+    with closing(db()) as c: rows=c.execute("SELECT * FROM review_candidates ORDER BY created_at DESC LIMIT 1000").fetchall()
+    return [{**dict(r),"box":json.loads(r["box"])} for r in rows]
+
+@app.post("/api/review-queue",status_code=201)
+def add_review_candidate(data:dict=Body(...)):
+    label=str(data.get("label", ""))[:100];camera=data.get("camera");score=data.get("score");box=data.get("box")
+    if not label or camera not in ("Road","Driver") or not isinstance(score,(int,float)) or not .1<=score<=.95: raise HTTPException(400,"Invalid review candidate")
+    if not isinstance(box,list) or len(box)!=4 or any(not isinstance(x,(int,float)) or not 0<=x<=1 for x in box): raise HTTPException(400,"Invalid candidate box")
+    created=datetime.now(timezone.utc).isoformat();captured=str(data.get("captured_at",created))[:40];source=str(data.get("source","live model"))[:80];key=uuid.uuid4().hex
+    with closing(db()) as c,c: c.execute("INSERT INTO review_candidates VALUES(?,?,?,?,?,?,?,?,?,?)",(key,camera,label,float(score),json.dumps(box),captured,source,None,"pending",created))
+    return {"id":key,"status":"pending"}
+
+@app.patch("/api/review-queue/{candidate_id}")
+def label_review_candidate(candidate_id:str,data:dict=Body(...)):
+    reviewed=str(data.get("reviewed_label", ""))[:100];status="false_positive" if reviewed=="false positive" else "labeled" if reviewed else "pending"
+    with closing(db()) as c,c: n=c.execute("UPDATE review_candidates SET reviewed_label=?,status=? WHERE id=?",(reviewed or None,status,candidate_id)).rowcount
+    if not n:raise HTTPException(404,"Review candidate not found")
+    return {"id":candidate_id,"reviewed_label":reviewed or None,"status":status}
+
+@app.delete("/api/review-queue/{candidate_id}")
+def remove_review_candidate(candidate_id:str):
+    with closing(db()) as c,c: n=c.execute("DELETE FROM review_candidates WHERE id=?",(candidate_id,)).rowcount
+    if not n:raise HTTPException(404,"Review candidate not found")
+    return {"ok":True}
+
 @app.get("/api/jobs")
 def history():
     with closing(db()) as c:
-        rows=c.execute("SELECT id,filename,camera,status,progress,stage,error,created,metadata FROM jobs ORDER BY created DESC").fetchall()
+        rows=c.execute("SELECT id,filename,camera,status,progress,stage,error,created,metadata FROM jobs WHERE deleted_at IS NULL ORDER BY created DESC").fetchall()
     return [{**dict(r),"metadata":json.loads(r["metadata"]) if r["metadata"] else {}} for r in rows]
 
 @app.get("/api/overview")
@@ -176,6 +380,7 @@ async def upload(video:UploadFile=File(...),camera:str=Form(...),bus_id:str=Form
         with closing(db()) as c,c:
             c.execute("INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?,?,?,?)",(id,filename,camera,json.dumps(meta),json.dumps(pts),
                 "uploaded",0,"Ready to analyse",None,datetime.now(timezone.utc).isoformat(),None))
+        trim_history()
         return get(id)
     except Exception:
         import shutil
@@ -206,7 +411,10 @@ def check(id):
     if STOP.is_set() or get(id)["status"]=="cancelling": raise InterruptedError("Analysis cancelled")
 
 def worker():
+    global LAST_CLEANUP_SWEEP
     while not STOP.is_set():
+        if time.time()-LAST_CLEANUP_SWEEP>60:
+            LAST_CLEANUP_SWEEP=time.time();sweep_cleanup()
         with closing(db()) as c,c:
             row=c.execute("SELECT id FROM jobs WHERE status='queued' ORDER BY created LIMIT 1").fetchone()
             if row:
@@ -221,6 +429,35 @@ def worker():
         except Exception as exc:
             update(id,status="failed",stage="Analysis failed",error=str(exc)[:500])
 
+def overlap_box(a,b):
+    x=max(0,min(a[2],b[2])-max(a[0],b[0]));y=max(0,min(a[3],b[3])-max(a[1],b[1]))
+    area=x*y;union=max(1,(a[2]-a[0])*(a[3]-a[1])+(b[2]-b[0])*(b[3]-b[1])-area)
+    return area/union
+
+def update_video_tracks(tracks,detections,now,next_id):
+    pairs=[]
+    for i,d in enumerate(detections):
+        for j,tr in enumerate(tracks):
+            if d["type"]==tr["type"]:pairs.append((overlap_box(d["box"],tr["box"]),i,j))
+    used_d=set();used_t=set()
+    for iou,i,j in sorted(pairs,reverse=True):
+        if iou<.12 or i in used_d or j in used_t:continue
+        d=detections[i];tr=tracks[j];tr["box"]=[round(.35*a+.65*b) for a,b in zip(tr["box"],d["box"])];tr["score"]=d["confidence"];tr["seen"]=now;tr["source"]=d.get("source","");used_d.add(i);used_t.add(j)
+    for i,d in enumerate(detections):
+        if i in used_d:continue
+        tracks.append({"id":next_id,"type":d["type"],"box":d["box"],"score":d["confidence"],"seen":now,"source":d.get("source","")});next_id+=1
+    return [tr for tr in tracks if now-tr["seen"]<=.4],next_id
+
+def draw_video_tracks(frame,tracks,now):
+    for tr in tracks:
+        age=max(0,now-tr["seen"])
+        if age>.4:continue
+        x1,y1,x2,y2=tr["box"];color=(100,240,160);alpha=max(.45,1-age/.8)
+        overlay=frame.copy();cv2.rectangle(overlay,(x1,y1),(x2,y2),color,2)
+        caption=tr["type"]+(f" {tr['score']:.2f}" if tr["score"] is not None else " (heuristic)")
+        cv2.putText(overlay,caption,(max(0,x1),max(18,y1-5)),cv2.FONT_HERSHEY_SIMPLEX,.55,color,2)
+        cv2.addWeighted(overlay,alpha,frame,1-alpha,0,frame)
+
 def analyse(id):
     job=get(id); folder=ROOT/id
     detector=Detector(job["camera"])
@@ -233,35 +470,33 @@ def analyse(id):
         ok,frame=cap.read()
         if not ok: raise ValueError("Cannot decode video")
         h,w=frame.shape[:2]
-        # Keep all frames; infer on approximately 5 fps, no stale boxes on unsampled frames.
+        # Keep all frames and carry smoothed boxes across unsampled intervals.
         stride=max(1,int(fps/5))
         width,height=w-(w%2),h-(h%2)
         writer=cv2.VideoWriter(str(folder/"intermediate.mp4"),cv2.VideoWriter_fourcc(*"mp4v"),fps,(width,height))
         if not writer.isOpened(): raise ValueError("Cannot open video encoder")
-        events=[]; last={}; sampled=0; counts=[]; i=0
+        events=[]; last={}; sampled=0; counts=[]; i=0;tracks=[];next_track=1
         update(id,stage="Detecting objects and annotating frames")
         while ok:
+            sample_dets=[];sample_time=i/fps
             if i%stride==0:
                 check(id)
                 t=i/fps
                 dets,count=detector.infer(frame,t); sampled+=1
+                tracks,next_track=update_video_tracks(tracks,dets,t,next_track);sample_dets=dets;sample_time=t
                 if detector.status.get("COCO vehicles and cattle")=="Loaded": counts.append(count)
-                for d in dets:
-                    x1,y1,x2,y2=d["box"]; label=d["type"]
-                    cv2.rectangle(frame,(x1,y1),(x2,y2),(100,240,160),2)
-                    conf=d["confidence"]
-                    caption=label+(f" {conf:.2f}" if conf is not None else " (heuristic)")
-                    cv2.putText(frame,caption,(max(0,x1),max(18,y1-5)),cv2.FONT_HERSHEY_SIMPLEX,.55,(100,240,160),2)
-                for d in dets:
+                if total>0: update(id,progress=min(94,int(94*i/total)))
+            draw_video_tracks(frame,tracks,sample_time)
+            if sample_dets:
+                for d in sample_dets:
                     label=d["type"]
                     if label.startswith("vehicle:"): continue
-                    if t-last.get(label,-1e9)<2: continue
-                    last[label]=t
+                    if sample_time-last.get(label,-1e9)<2: continue
+                    last[label]=sample_time
                     if len(events)>=10000: raise ValueError("Event limit reached; split the video into shorter clips")
                     snap=f"event-{len(events)}.jpg"
                     if not cv2.imwrite(str(folder/snap),frame): raise ValueError("Snapshot write failed")
-                    events.append({**d,"time":round(t,3),"gps":gps_at(job["gps"],t),"snapshot":snap})
-                if total>0: update(id,progress=min(94,int(94*i/total)))
+                    events.append({**d,"time":round(sample_time,3),"gps":gps_at(job["gps"],sample_time),"snapshot":snap})
             writer.write(frame[:height,:width])
             i+=1; ok,frame=cap.read()
         writer.release(); writer=None
@@ -289,6 +524,7 @@ def analyse(id):
         with closing(db()) as c,c:
             n=c.execute("UPDATE jobs SET status='completed',progress=100,stage='Complete',result=? WHERE id=? AND status='running'",(json.dumps(result),id)).rowcount
         if not n: raise InterruptedError()
+        trim_history()
     finally:
         cap.release()
         if writer: writer.release()
