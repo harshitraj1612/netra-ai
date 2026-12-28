@@ -105,12 +105,14 @@
 /* Primary layout. The video comes first in the DOM and on smaller screens. */
 .grid {
   margin-top: var(--gap); display: grid; gap: var(--gap); align-items: start;
-  grid-template-areas: "left video right";
+  grid-template-areas: "left video right" "left driver right";
   grid-template-columns: minmax(280px, 1fr) minmax(0, 2fr) minmax(280px, 1fr);
 }
 .left { grid-area: left; }
 .right { grid-area: right; }
 .videoCard { grid-area: video; }
+.driverWatch { grid-area: driver; }
+.grid > [id=sos-status] { grid-area: sos; }
 .left, .right { min-width: 0; display: grid; gap: var(--gap); grid-template-columns: minmax(0, 1fr); }
 .card { min-width: 0; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
 .cardHead {
@@ -322,7 +324,7 @@
 
 @media (max-width: 1279px) {
   .shell { padding: 16px; }
-  .grid { grid-template-areas: "video video" "left right"; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grid { grid-template-areas: "video video" "left right" "driver right"; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .header { gap: 12px; }
   .identity { gap: 12px; }
 
@@ -422,11 +424,11 @@
  .gpsButton { max-width:150px; }
 }
 @media(max-width:767px) {
- .grid { grid-template-areas:"video" "driver" "left" "map" "events" "sos"; }
+ .grid { grid-template-areas:"video" "driver" "left" "map" "events" "health" "sos"; }
  .right { display:contents; }
- .right > [id=driver-watch] { grid-area:driver; }
  .right > [id=map] { grid-area:map; }
  .right > [id=events] { grid-area:events; }
+ .right > [id=health] { grid-area:health; }
  .right > [id=sos-status] { grid-area:sos; }
  .identity { display:contents; }
  .header { grid-template-areas:"menu brand sos clock config" "fields fields fields fields fields" "network network gps command command";

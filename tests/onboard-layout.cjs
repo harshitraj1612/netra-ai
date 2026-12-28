@@ -146,9 +146,10 @@ async function navigation(page,width,height) {
     if (heading) await page.getByRole('heading',{name:heading,exact:true}).waitFor();
     else {
       await page.waitForURL('**/bus/');
-      await page.locator('h1').waitFor();
+      await page.getByRole('heading',{name:'Public bus tracker',exact:true}).waitFor();
+      await link(page,'Analysis workspace').waitFor();
     }
-    await page.goBack();
+    await link(page,name==='Public bus tracker'?'Return to NETRA Onboard Unit':'Onboard Unit').click();
     await ready(page);
     assert.equal(new URL(page.url()).pathname,'/onboard/');
     assert.equal(await dialog.count(),0);

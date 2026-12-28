@@ -285,21 +285,6 @@ export default function OnboardDashboard() {
             </details>
           })}
         </section>
-        <section className={styles.card}>
-          <div className={styles.cardHead}><div><span className={styles.eyebrow}>SYSTEM</span><h2>Health</h2></div><CircleHelp size={18} /></div>
-          <div className={styles.healthRow}><span><Radio size={14} /> Analysis</span><Status value={analysis?'Ready':'Idle'} /></div>
-          <div className={styles.healthRow}><span><Camera size={14} /> Camera and detector</span><Status value={stats?'Ready':'Idle'} /></div>
-          <div className={styles.healthRow}><span><MapPin size={14} /> GPS</span><Status value={gps?'Ready':gpsOn?'Unavailable':'Idle'} /></div>
-          <div className={styles.healthRow}><span><Cloud size={14} /> Offline store</span><Status value={dbReady?'Ready':'Unavailable'} /></div>
-          <div className={styles.healthRow}><span><ScanLine size={14}/> Road models</span><Status value={monitor?.mainError?'Error':!monitor||monitor.driver?'Idle':monitor.mainFresh && damageReading.count!==undefined?'Ready':'Unavailable'}/></div>
-          <div className={styles.healthRow}><span><Eye size={14}/> Driver camera</span><Status value={driverHealth}/></div>
-          <div className={styles.healthRow}><span><Volume2 size={14}/> Alert sound</span><Status value={driverSound?'Ready':'Idle'}/></div>
-          <div className={styles.healthRow}><span><Siren size={14}/> SOS connection</span><Status value={sosConnection}/></div>
-          <details className={styles.debug}><summary>Cache and diagnostics <ChevronDown size={14} /></summary><p>IndexedDB events: {events.length} · AI latency: {stats?.samples?stats.mean.latency.toFixed(1)+' ms':'Unavailable'} · Memory: unavailable</p>
-          <p>Offline page · {cacheState}</p>
-          <p>Vehicles · {monitor?.mainError || (stats?stats.detectFps.toFixed(1)+' FPS':'Idle')}</p>
-          {[monitor?.road,monitor?.extended].map((s,i)=><p key={i}>{i?'Extended screening':'Road damage'} · {s?s.status+' · '+s.fps.toFixed(1)+' FPS':'Idle'}</p>)}</details>
-        </section>
       </aside>
 
       <aside className={styles.right}>
@@ -328,9 +313,24 @@ export default function OnboardDashboard() {
           }):<div className={styles.empty}><Activity size={17}/><span>{filter==='all'?'No detected events':'No matching events'}</span><small>{freshGps?'Confirmed road events appear here.':'Enable GPS to location tag and save events.'}</small></div>}
           </div>
         </section>
-        <DriverWatch requested={cameraRole==='Driver'} busId={busId} route={route} gps={gps} onEvent={e=>setEvents(old=>[e,...old.filter(x=>x.id!==e.id)])} onHealth={setDriverHealth} onSound={setDriverSound} onAlarm={setDriverAlarm} onNotice={setDriverNotice}/>
+        <section className={styles.card} id="health">
+          <div className={styles.cardHead}><div><span className={styles.eyebrow}>SYSTEM</span><h2>Health</h2></div><CircleHelp size={18} /></div>
+          <div className={styles.healthRow}><span><Radio size={14} /> Analysis</span><Status value={analysis?'Ready':'Idle'} /></div>
+          <div className={styles.healthRow}><span><Camera size={14} /> Camera and detector</span><Status value={stats?'Ready':'Idle'} /></div>
+          <div className={styles.healthRow}><span><MapPin size={14} /> GPS</span><Status value={gps?'Ready':gpsOn?'Unavailable':'Idle'} /></div>
+          <div className={styles.healthRow}><span><Cloud size={14} /> Offline store</span><Status value={dbReady?'Ready':'Unavailable'} /></div>
+          <div className={styles.healthRow}><span><ScanLine size={14}/> Road models</span><Status value={monitor?.mainError?'Error':!monitor||monitor.driver?'Idle':monitor.mainFresh && damageReading.count!==undefined?'Ready':'Unavailable'}/></div>
+          <div className={styles.healthRow}><span><Eye size={14}/> Driver camera</span><Status value={driverHealth}/></div>
+          <div className={styles.healthRow}><span><Volume2 size={14}/> Alert sound</span><Status value={driverSound?'Ready':'Idle'}/></div>
+          <div className={styles.healthRow}><span><Siren size={14}/> SOS connection</span><Status value={sosConnection}/></div>
+          <details className={styles.debug}><summary>Cache and diagnostics <ChevronDown size={14} /></summary><p>IndexedDB events: {events.length} · AI latency: {stats?.samples?stats.mean.latency.toFixed(1)+' ms':'Unavailable'} · Memory: unavailable</p>
+          <p>Offline page · {cacheState}</p>
+          <p>Vehicles · {monitor?.mainError || (stats?stats.detectFps.toFixed(1)+' FPS':'Idle')}</p>
+          {[monitor?.road,monitor?.extended].map((s,i)=><p key={i}>{i?'Extended screening':'Road damage'} · {s?s.status+' · '+s.fps.toFixed(1)+' FPS':'Idle'}</p>)}</details>
+        </section>
         <SOSControls onConnection={setSosConnection} busId={busId} route={route} gps={gps} onEvent={e=>setEvents(old=>[e,...old.filter(x=>x.id!==e.id)])}/>
       </aside>
+      <DriverWatch requested={cameraRole==='Driver'} busId={busId} route={route} gps={gps} onEvent={e=>setEvents(old=>[e,...old.filter(x=>x.id!==e.id)])} onHealth={setDriverHealth} onSound={setDriverSound} onAlarm={setDriverAlarm} onNotice={setDriverNotice}/>
     </div>
 
     <section className={`${styles.card} ${styles.garbage}`} id="garbage">
