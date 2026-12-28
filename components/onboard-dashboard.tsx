@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Eye, ScanLine, Siren, Volume2, Activity, AlertTriangle, Camera, ChevronDown, CircleHelp, Cloud, Gauge, MapPin, Radio, Settings2, ShieldCheck, WifiOff, Download, Menu, X, Bus, SlidersHorizontal, ChartNoAxesCombined } from 'lucide-react';
+import { Eye, ScanLine, Siren, Volume2, Activity, AlertTriangle, Camera, ChevronDown, CircleHelp, Cloud, Gauge, MapPin, Radio, Settings2, ShieldCheck, WifiOff, Download, Menu, X, Bus, SlidersHorizontal, ChartNoAxesCombined, ArrowUpRight } from 'lucide-react';
 import SOSControls from './sos-controls';
 import DriverWatch from './driver-watch';
 import LivePreview, { type LiveBox, type LiveStats } from './live-preview';
@@ -360,6 +360,11 @@ export default function OnboardDashboard() {
           </div>
         </section>
         <SOSControls onConnection={setSosConnection} busId={busId} route={route} gps={gps} onEvent={e=>setEvents(old=>[e,...old.filter(x=>x.id!==e.id)])}/>
+        <a className={styles.creatorCredit} href="https://harshit-profileone.vercel.app/#work" target="_blank" rel="noreferrer" aria-label="Designed and built by Harshit Raj. Open creator portfolio in a new tab.">
+          <span className={styles.creatorMonogram}>HR</span>
+          <span className={styles.creatorText}><small>DESIGNED &amp; BUILT BY</small><strong>Harshit Raj</strong></span>
+          <span className={styles.creatorLink}>Portfolio <ArrowUpRight size={15}/></span>
+        </a>
       </aside>
       <DriverWatch requested={cameraRole==='Driver'} busId={busId} route={route} gps={gps} onEvent={e=>setEvents(old=>[e,...old.filter(x=>x.id!==e.id)])} onHealth={setDriverHealth} onSound={setDriverSound} onAlarm={setDriverAlarm} onNotice={setDriverNotice}/>
       <section className={`${styles.card} ${styles.healthCard}`} id="health">
