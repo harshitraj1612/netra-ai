@@ -4,8 +4,8 @@ export function createFrameWorker() {
  return new Worker(location.pathname.endsWith('/onboard/') ? '../live-frame-worker.js' : './live-frame-worker.js');
 }
 export type HazardLane='road'|'extended';
-export type HazardStats={status:string;samples:number;fps:number;meanLatency:number;meanInference:number;stale:number;busy:number;latest:Record<string,number>;latestAgeMs:number|null};
-export const emptyHazard=(status='Off'):HazardStats=>({status,samples:0,fps:0,meanLatency:0,meanInference:0,stale:0,busy:0,latest:{},latestAgeMs:null});
+export type HazardStats={status:string;samples:number;fps:number;meanLatency:number;meanInference:number;stale:number;busy:number;latest:Record<string,number>;latestBoxes:DetectionBox[];latestAgeMs:number|null};
+export const emptyHazard=(status='Off'):HazardStats=>({status,samples:0,fps:0,meanLatency:0,meanInference:0,stale:0,busy:0,latest:{},latestBoxes:[],latestAgeMs:null});
 export function createHazardLane(lane:HazardLane,video:HTMLVideoElement,camera:'Road'|'Driver',confidence:number,keep:number,onResult:(boxes:DetectionBox[])=>void,enabledClasses?:string[],getCorrection?:()=>{filter:string;gamma:number;whiteBalance:number}){
  const store=createTrackStore(),canvas=document.createElement('canvas'),allowed=enabledClasses?new Set(enabledClasses):null;
  const interval=lane==='road'?250:2500,maxAge=lane==='road'?750:1200;
@@ -27,7 +27,7 @@ export function createHazardLane(lane:HazardLane,video:HTMLVideoElement,camera:'
  const now=performance.now(),age=now-p.at;state.samples++;sum+=age;infer+=Number(r.inference_ms)||0;state.meanLatency=sum/state.samples;state.meanInference=infer/state.samples;
  if(p.epoch!==epoch||video.seeking){state.stale++;return}
  const boxes=((Array.isArray(r.boxes)?r.boxes:[]) as DetectionBox[]).filter(b=>!allowed||allowed.has(b.label));
- state.latest=boxes.filter(b=>b.score>=confidence).reduce<Record<string,number>>((a,b)=>(a[b.label]=(a[b.label]||0)+1,a),{});lastSample=p.at;
+ state.latest=boxes.filter(b=>b.score>=confidence).reduce<Record<string,number>>((a,b)=>(a[b.label]=(a[b.label]||0)+1,a),{});state.latestBoxes=boxes.filter(b=>b.score>=confidence).map(b=>({...b,box:[...b.box]}));lastSample=p.at;
  if(age>maxAge){state.stale++;state.status=`Delayed sample · ${Math.max(1,Math.round(age/1000))}s old; overlay omitted`;return}
  const observed=acceptTracks(store,boxes,now,p.seq,confidence,keep);
  if(observed!==null){lastAccepted=p.at;state.status='Screening active';onResult(names(observed))}
@@ -44,5 +44,5 @@ export function createHazardLane(lane:HazardLane,video:HTMLVideoElement,camera:'
  const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true});if(!ctx){stopError('Capture unavailable');return}const c=getCorrection?.()||{filter:'none',gamma:1,whiteBalance:0};ctx.filter=c.filter;ctx.drawImage(video,0,0,w,h);ctx.filter='none';if(Math.abs(c.gamma-1)>.01||Math.abs(c.whiteBalance)>.005){const image=ctx.getImageData(0,0,w,h),pixels=image.data,shift=c.whiteBalance*255,power=1/Math.max(.5,Math.min(2,c.gamma));for(let i=0;i<pixels.length;i+=4){pixels[i]=Math.max(0,Math.min(255,255*Math.pow(Math.max(0,Math.min(255,pixels[i]+shift))/255,power)));pixels[i+1]=Math.max(0,Math.min(255,255*Math.pow(pixels[i+1]/255,power)));pixels[i+2]=Math.max(0,Math.min(255,255*Math.pow(Math.max(0,Math.min(255,pixels[i+2]-shift))/255,power)))}ctx.putImageData(image,0,0)}
  canvas.toBlob(b=>{if(!b){stopError('Encoding unavailable');return}void b.arrayBuffer().then(bytes=>send(bytes,id)).catch(e=>stopError(String(e)))},'image/jpeg',.8);
  }
- return {tick,visible(now:number){if(now-lastAccepted>maxAge){resetTracks(store);return []}return names(visibleTracks(store,now))},stats(now:number):HazardStats{return {...state,latest:{...state.latest},latestAgeMs:Number.isFinite(lastSample)?now-lastSample:null,fps:state.samples/Math.max(.001,(now-started)/1000)}},reset(){epoch++;resetTracks(store);lastAccepted=-Infinity;lastSample=-Infinity;state.latest={}},close(){active=false;ready=false;ws?.close();worker?.terminate();resetTracks(store)}};
+ return {tick,visible(now:number){if(now-lastAccepted>maxAge){resetTracks(store);return []}return names(visibleTracks(store,now))},stats(now:number):HazardStats{return {...state,latest:{...state.latest},latestBoxes:state.latestBoxes.map(b=>({...b,box:[...b.box]})),latestAgeMs:Number.isFinite(lastSample)?now-lastSample:null,fps:state.samples/Math.max(.001,(now-started)/1000)}},reset(){epoch++;resetTracks(store);lastAccepted=-Infinity;lastSample=-Infinity;state.latest={};state.latestBoxes=[]},close(){active=false;ready=false;ws?.close();worker?.terminate();resetTracks(store)}};
 }

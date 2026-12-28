@@ -25,9 +25,15 @@ function detector(id:string,name:string,icon:typeof Car,color:string,lane:Lane,m
   return {...defaults,id,name,icon,color,lane,model,classes,...options};
 }
 const coco='yolo11n.pt', damage='road-damage.onnx';
+const potholePriority=(box:DetectionBox):Severity=>{
+  const area=Math.max(0,box.box[2]-box.box[0])*Math.max(0,box.box[3]-box.box[1]);
+  if(box.score>=.85&&area>=.025)return 'high';
+  if(box.score>=.65&&area>=.008)return 'medium';
+  return 'low';
+};
 export const detectors = [
   detector('vehicles','Vehicles',Car,'#42c9e8','main',coco,['car','motorcycle','bus','truck','bicycle'],{save:false}),
-  detector('pothole','Potholes',CircleDashed,'#ff9977','road',damage,['pothole'],{experimental:true}),
+  detector('pothole','Potholes',CircleDashed,'#ff9977','road',damage,['pothole'],{experimental:true,severity:potholePriority}),
   detector('crack','Cracks',GitBranch,'#f6b85a','road',damage,['road crack'],{experimental:true}),
   detector('garbage','Garbage',Trash2,'#55d7ac','extended','grounding-dino',['garbage / litter','possible garbage'],{experimental:true,minimumFrames:2,cooldownMs:6000}),
   detector('cattle','Cattle',Beef,'#f6b85a','main',coco,['cattle']),

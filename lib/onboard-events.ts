@@ -14,7 +14,8 @@ type Legacy={id:string;class:string;type:string;busId:string;routeId:string;lati
  gpsAccuracy:number|null;timestamp:string;confidence:number;severity:string;status:string;syncState:string};
 function convert(e:Legacy):EventRecord{
  const type=featureFor(e.class)?.id??e.type.toLowerCase();
- return {id:e.id,type,subtype:e.class===type?null:e.class,severity:e.severity==='High'?'high':'low',
+ const severity=e.severity.toLowerCase();
+ return {id:e.id,type,subtype:e.class===type?null:e.class,severity:['low','medium','high','critical'].includes(severity)?severity as Severity:'medium',
  confidence:e.confidence,trackId:null,busId:e.busId,route:e.routeId,lat:e.latitude,lng:e.longitude,accuracyM:e.gpsAccuracy,
  gpsAgeS:null,speed:null,heading:null,time:e.timestamp,status:e.status==='Cleaned'?'resolved':e.status==='Reported'?'reported':'new',
  delivery:null,synced:e.syncState==='synced'};
