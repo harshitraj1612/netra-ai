@@ -312,6 +312,25 @@ export default function OnboardDashboard() {
             </details>
           })}
         </section>
+        <section className={`${styles.card} ${styles.deviceHealth}`} id="device-health">
+          <div className={styles.cardHead}><div><span className={styles.eyebrow}>DEVICE · 02</span><h2>Device health</h2></div><Activity size={18}/></div>
+          <p className={styles.deviceSummary}>Browser-visible runtime and storage readings. Values refresh every 10 seconds.</p>
+          <div className={styles.featureHealthHead}>Device telemetry <small>{deviceMetrics.sampledAt?`Updated ${new Date(deviceMetrics.sampledAt).toLocaleTimeString()}`:'Sampling…'}</small></div>
+          <div className={styles.telemetryGrid}>
+            <div><span>Browser memory</span><strong>{deviceMetrics.heapUsed===null?'Unavailable':`${(deviceMetrics.heapUsed/1024/1024).toFixed(0)} MB`}</strong><small>{deviceMetrics.heapLimit===null?'Heap usage not exposed':`of ${(deviceMetrics.heapLimit/1024/1024).toFixed(0)} MB JS heap limit`}</small></div>
+            <div><span>Approx. device RAM</span><strong>{deviceMetrics.deviceMemory===null?'Unavailable':`~${deviceMetrics.deviceMemory} GB`}</strong><small>Browser-reported estimate</small></div>
+            <div><span>Site storage</span><strong>{deviceMetrics.storageUsed===null?'Unavailable':`${(deviceMetrics.storageUsed/1024/1024).toFixed(1)} MB`}</strong><small>{deviceMetrics.storageQuota===null?'Usage estimate unavailable':`of ${(deviceMetrics.storageQuota/1024/1024).toFixed(0)} MB origin quota`}</small></div>
+            <div><span>Offline cache entries</span><strong>{deviceMetrics.cacheCount===null?'Unavailable':deviceMetrics.cacheCount}</strong><small>Cache Storage buckets</small></div>
+            <div><span>Main-thread stalls</span><strong>{deviceMetrics.longTasks===null?'Unavailable':deviceMetrics.longTasks}</strong><small>{deviceMetrics.longTasks===null?'Long-task API unavailable':'Tasks over 50 ms this session'}</small></div>
+            <div><span>CPU utilization</span><strong>Unavailable</strong><small>Browser does not expose system CPU load</small></div>
+            <div><span>CPU temperature</span><strong>Unavailable</strong><small>Not exposed by browser security APIs</small></div>
+          </div>
+          <details className={styles.debug}><summary>Cache and diagnostics <ChevronDown size={14} /></summary><p>IndexedDB events: {events.length} · AI latency: {stats?.samples?stats.mean.latency.toFixed(1)+' ms':'Unavailable'} · JS heap: {deviceMetrics.heapUsed===null?'Unavailable':`${(deviceMetrics.heapUsed/1024/1024).toFixed(0)} MB`}</p>
+            <p>Offline page · {cacheState}</p>
+            <p>Vehicles · {monitor?.mainError || (stats?stats.detectFps.toFixed(1)+' FPS':'Idle')}</p>
+            {[monitor?.road,monitor?.extended].map((s,i)=><p key={i}>{i?'Extended screening':'Road damage'} · {s?s.status+' · '+s.fps.toFixed(1)+' FPS':'Idle'}</p>)}
+          </details>
+        </section>
       </aside>
 
       <aside className={styles.right}>
@@ -344,7 +363,7 @@ export default function OnboardDashboard() {
       </aside>
       <DriverWatch requested={cameraRole==='Driver'} busId={busId} route={route} gps={gps} onEvent={e=>setEvents(old=>[e,...old.filter(x=>x.id!==e.id)])} onHealth={setDriverHealth} onSound={setDriverSound} onAlarm={setDriverAlarm} onNotice={setDriverNotice}/>
       <section className={`${styles.card} ${styles.healthCard}`} id="health">
-        <div className={styles.cardHead}><div><span className={styles.eyebrow}>SYSTEM</span><h2>Health</h2></div><CircleHelp size={18} /></div>
+        <div className={styles.cardHead}><div><span className={styles.eyebrow}>SYSTEM · 01</span><h2>Health</h2></div><CircleHelp size={18} /></div>
         <div className={styles.healthRow}><span><Radio size={14} /> Analysis</span><Status value={analysis?'Ready':'Idle'} /></div>
         <div className={styles.healthRow}><span><Camera size={14} /> Camera and detector</span><Status value={stats?'Ready':'Idle'} /></div>
         <div className={styles.healthRow}><span><MapPin size={14} /> GPS</span><Status value={gps?'Ready':gpsOn?'Unavailable':'Idle'} /></div>
@@ -355,20 +374,6 @@ export default function OnboardDashboard() {
         <div className={styles.healthRow}><span><Siren size={14}/> SOS connection</span><Status value={sosConnection}/></div>
         <div className={styles.featureHealthHead}>Feature readiness</div>
         <div className={styles.featureHealth}>{features.map(f=>{const r=reading(f,monitor);const value:Health=f.id==='driver'?driverHealth:f.id==='sos'?sosConnection:r.state==='Detected'||r.state==='Watching'?'Ready':r.state==='Off'?'Idle':r.state==='Error'?'Error':'Unavailable';return <div key={f.id}><span>{f.name}</span><Status value={value}/></div>})}</div>
-        <div className={styles.featureHealthHead}>Device telemetry <small>{deviceMetrics.sampledAt?`Updated ${new Date(deviceMetrics.sampledAt).toLocaleTimeString()}`:'Sampling…'}</small></div>
-        <div className={styles.telemetryGrid}>
-          <div><span>Browser memory</span><strong>{deviceMetrics.heapUsed===null?'Unavailable':`${(deviceMetrics.heapUsed/1024/1024).toFixed(0)} MB`}</strong><small>{deviceMetrics.heapLimit===null?'Heap usage not exposed':`of ${(deviceMetrics.heapLimit/1024/1024).toFixed(0)} MB JS heap limit`}</small></div>
-          <div><span>Approx. device RAM</span><strong>{deviceMetrics.deviceMemory===null?'Unavailable':`~${deviceMetrics.deviceMemory} GB`}</strong><small>Browser-reported estimate</small></div>
-          <div><span>Site storage</span><strong>{deviceMetrics.storageUsed===null?'Unavailable':`${(deviceMetrics.storageUsed/1024/1024).toFixed(1)} MB`}</strong><small>{deviceMetrics.storageQuota===null?'Usage estimate unavailable':`of ${(deviceMetrics.storageQuota/1024/1024).toFixed(0)} MB origin quota`}</small></div>
-          <div><span>Offline cache entries</span><strong>{deviceMetrics.cacheCount===null?'Unavailable':deviceMetrics.cacheCount}</strong><small>Cache Storage buckets</small></div>
-          <div><span>Main-thread stalls</span><strong>{deviceMetrics.longTasks===null?'Unavailable':deviceMetrics.longTasks}</strong><small>{deviceMetrics.longTasks===null?'Long-task API unavailable':'Tasks over 50 ms this session'}</small></div>
-          <div><span>CPU utilization</span><strong>Unavailable</strong><small>Browser does not expose system CPU load</small></div>
-          <div><span>CPU temperature</span><strong>Unavailable</strong><small>Not exposed by browser security APIs</small></div>
-        </div>
-        <details className={styles.debug}><summary>Cache and diagnostics <ChevronDown size={14} /></summary><p>IndexedDB events: {events.length} · AI latency: {stats?.samples?stats.mean.latency.toFixed(1)+' ms':'Unavailable'} · JS heap: {deviceMetrics.heapUsed===null?'Unavailable':`${(deviceMetrics.heapUsed/1024/1024).toFixed(0)} MB`}</p>
-        <p>Offline page · {cacheState}</p>
-        <p>Vehicles · {monitor?.mainError || (stats?stats.detectFps.toFixed(1)+' FPS':'Idle')}</p>
-        {[monitor?.road,monitor?.extended].map((s,i)=><p key={i}>{i?'Extended screening':'Road damage'} · {s?s.status+' · '+s.fps.toFixed(1)+' FPS':'Idle'}</p>)}</details>
       </section>
     </div>
 

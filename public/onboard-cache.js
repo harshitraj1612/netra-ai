@@ -1,6 +1,6 @@
 // Only the public onboard shell and its local assets. Never intercept APIs,
 // location requests, recordings, browser blobs or authenticated responses.
-const name = 'netra-onboard-shell-v1';
+const name = 'netra-onboard-shell-v2';
 const base = new URL('../', self.registration.scope);
 const shell = new URL('onboard/',base).href;
 const worker = new URL('live-frame-worker.js',base).href;
@@ -8,7 +8,11 @@ const staticRoot = new URL('_next/static/',base).href;
 const localModels = new URL('mediapipe/',base).href;
 const asset = url => url===worker || url.startsWith(staticRoot) || url.startsWith(localModels);
 self.addEventListener('install',event=>event.waitUntil(self.skipWaiting()));
-self.addEventListener('activate',event=>event.waitUntil(self.clients.claim()));
+self.addEventListener('activate',event=>event.waitUntil((async()=>{
+  const keys=await caches.keys();
+  await Promise.all(keys.filter(key=>key.startsWith('netra-onboard-shell-')&&key!==name).map(key=>caches.delete(key)));
+  await self.clients.claim();
+})()));
 self.addEventListener('message',event=>{
   if(event.data?.type!=='prime' || !Array.isArray(event.data.assets))return;
   event.waitUntil((async()=>{
