@@ -331,8 +331,10 @@ async function cameraChecks(){
       await button(page,'Fullscreen').click();
       await page.waitForFunction(()=>!!document.fullscreenElement);
       await page.evaluate(()=>document.exitFullscreen());
+      const roadTrack=await page.locator('#camera video').evaluate(v=>v.srcObject?.getVideoTracks()[0]?.id);
       await page.getByLabel('Camera role',{exact:true}).selectOption('Driver');
-      assert(await button(page,'Snapshot').isDisabled()&&await button(page,'Start local recording').isDisabled());
+      assert.equal(await page.locator('#camera video').evaluate(v=>v.srcObject?.getVideoTracks()[0]?.id),roadTrack,'choosing Driver must leave the road stream running');
+      assert.equal(await page.locator('#driver-watch button').filter({hasText:/Snapshot|recording/i}).count(),0,'driver feed has no snapshot or recording controls');
       await button(page,'Close source').click();
       assert(await page.evaluate(()=>!document.querySelector('video').srcObject));
       await page.evaluate(()=>Object.defineProperty(navigator.mediaDevices,'getUserMedia',{

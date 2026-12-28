@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Eye, ScanLine, Siren, Volume2, Activity, AlertTriangle, Camera, ChevronDown, CircleHelp, Cloud, Gauge, MapPin, Radio, Settings2, ShieldCheck, WifiOff, Download, Menu, X, Bus, SlidersHorizontal, ChartNoAxesCombined } from 'lucide-react';
 import SOSControls from './sos-controls';
+import DriverWatch from './driver-watch';
 import LivePreview, { type LiveBox, type LiveStats } from './live-preview';
 import dynamic from 'next/dynamic';
 import styles from './onboard-dashboard.module.css';
@@ -36,6 +37,11 @@ export default function OnboardDashboard() {
   const trafficRef=useRef<number|null>(null);
   const [cacheState,setCacheState]=useState('Checking');
   const [sosConnection,setSosConnection]=useState<Health>('Unavailable');
+  const [cameraRole,setCameraRole]=useState<'Road'|'Driver'>('Road');
+  const [driverHealth,setDriverHealth]=useState<Health>('Idle');
+  const [driverSound,setDriverSound]=useState(false);
+  const [driverAlarm,setDriverAlarm]=useState<string|null>(null);
+  const [driverNotice,setDriverNotice]=useState<string|null>(null);
   useEffect(()=>{
     if(!('serviceWorker' in navigator)){setCacheState('Unavailable');return}
     const channel=new MessageChannel();
@@ -236,7 +242,7 @@ export default function OnboardDashboard() {
     <div className={styles.grid}>
       <section className={`${styles.card} ${styles.videoCard}`} id="camera">
         <div className={styles.cardHead}><div><span className={styles.eyebrow}>ROAD CAMERA</span><h2>Onboard view</h2></div><span className={styles.stream}><i /> {analysis?'ANALYSIS ACTIVE':'ANALYSIS OFF'}</span></div>
-        <LivePreview tracked onboard emergency={events.find(openSOS)?'SOS · '+events.find(openSOS)?.delivery:undefined} strip={strip} hidden={hidden} onObserved={onObserved}
+        <LivePreview tracked onboard cameraRole={cameraRole} emergency={events.find(openSOS)?'SOS · '+events.find(openSOS)?.delivery:undefined} driverEmergency={driverAlarm} driverNotice={driverNotice} onCamera={role=>{setCameraRole(role);if(role==='Driver')document.getElementById('driver-watch')?.scrollIntoView({behavior:'smooth',block:'center'})}} strip={strip} hidden={hidden} onObserved={onObserved}
           onMonitor={value=>{
             if(!value) confirmations.current.reset();
             setMonitor(value);
@@ -286,8 +292,8 @@ export default function OnboardDashboard() {
           <div className={styles.healthRow}><span><MapPin size={14} /> GPS</span><Status value={gps?'Ready':gpsOn?'Unavailable':'Idle'} /></div>
           <div className={styles.healthRow}><span><Cloud size={14} /> Offline store</span><Status value={dbReady?'Ready':'Unavailable'} /></div>
           <div className={styles.healthRow}><span><ScanLine size={14}/> Road models</span><Status value={monitor?.mainError?'Error':!monitor||monitor.driver?'Idle':monitor.mainFresh && damageReading.count!==undefined?'Ready':'Unavailable'}/></div>
-          <div className={styles.healthRow}><span><Eye size={14}/> Driver camera</span><Status value="Unavailable"/></div>
-          <div className={styles.healthRow}><span><Volume2 size={14}/> Alert sound</span><Status value={monitor?.sound?'Ready':'Idle'}/></div>
+          <div className={styles.healthRow}><span><Eye size={14}/> Driver camera</span><Status value={driverHealth}/></div>
+          <div className={styles.healthRow}><span><Volume2 size={14}/> Alert sound</span><Status value={driverSound?'Ready':'Idle'}/></div>
           <div className={styles.healthRow}><span><Siren size={14}/> SOS connection</span><Status value={sosConnection}/></div>
           <details className={styles.debug}><summary>Cache and diagnostics <ChevronDown size={14} /></summary><p>IndexedDB events: {events.length} · AI latency: {stats?.samples?stats.mean.latency.toFixed(1)+' ms':'Unavailable'} · Memory: unavailable</p>
           <p>Offline page · {cacheState}</p>
@@ -322,11 +328,7 @@ export default function OnboardDashboard() {
           }):<div className={styles.empty}><Activity size={17}/><span>{filter==='all'?'No detected events':'No matching events'}</span><small>{freshGps?'Confirmed road events appear here.':'Enable GPS to location tag and save events.'}</small></div>}
           </div>
         </section>
-        <section className={styles.card} id="driver-watch">
-          <div className={styles.cardHead}><div><span className={styles.eyebrow}>DRIVER SAFETY</span><h2>Driver watch</h2></div><Eye size={18}/></div>
-          <div className={styles.detector}><span>Not monitoring</span><Status value="Unavailable"/></div>
-          <p className={styles.note}>{driver.reason} Monitoring is an aid and cannot replace rest.</p>
-        </section>
+        <DriverWatch requested={cameraRole==='Driver'} busId={busId} route={route} gps={gps} onEvent={e=>setEvents(old=>[e,...old.filter(x=>x.id!==e.id)])} onHealth={setDriverHealth} onSound={setDriverSound} onAlarm={setDriverAlarm} onNotice={setDriverNotice}/>
         <SOSControls onConnection={setSosConnection} busId={busId} route={route} gps={gps} onEvent={e=>setEvents(old=>[e,...old.filter(x=>x.id!==e.id)])}/>
       </aside>
     </div>

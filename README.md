@@ -96,3 +96,7 @@ Grounding DINO's road prompts include piles of roadside garbage, scattered litte
 ## Phase 3 SOS
 
 See [PHASE-3.md](PHASE-3.md) for SOS setup, validation, delivery semantics and operational limits. The fleet service owns emergency records; the public bus API never publishes them.
+
+## Phase 4 Driver Watch
+
+See [PHASE-4.md](PHASE-4.md) for the separate driver camera, on-device MediaPipe face cues, alarm thresholds, privacy behavior, setup, and test coverage. Driver Watch keeps the road view independent and reports **Not monitoring** if it cannot see a face. Its threshold rules have only synthetic tests and have not been validated on bus footage; it is not a certified safety system.
