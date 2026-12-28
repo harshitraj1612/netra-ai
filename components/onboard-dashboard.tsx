@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Eye, ScanLine, Siren, Volume2, Activity, AlertTriangle, Camera, ChevronDown, CircleHelp, Cloud, Gauge, MapPin, Radio, Settings2, ShieldCheck, WifiOff, Download, Menu, X, Bus, SlidersHorizontal, ChartNoAxesCombined } from 'lucide-react';
+import SOSControls from './sos-controls';
 import LivePreview, { type LiveBox, type LiveStats } from './live-preview';
 import dynamic from 'next/dynamic';
 import styles from './onboard-dashboard.module.css';
@@ -34,6 +35,7 @@ export default function OnboardDashboard() {
   const [gpsTrail,setGpsTrail]=useState<{latitude:number;longitude:number;at:number}[]>([]);
   const trafficRef=useRef<number|null>(null);
   const [cacheState,setCacheState]=useState('Checking');
+  const [sosConnection,setSosConnection]=useState<Health>('Unavailable');
   useEffect(()=>{
     if(!('serviceWorker' in navigator)){setCacheState('Unavailable');return}
     const channel=new MessageChannel();
@@ -199,7 +201,7 @@ export default function OnboardDashboard() {
           <span className={styles.logo}><Activity size={22} /></span>
           <span><b>NETRA</b><small>ONBOARD UNIT</small></span>
         </a>
-        <button disabled className={styles.sos} aria-label="SOS unavailable" title={sos.reason}><Siren size={17}/>SOS</button>
+        <span id="sos-trigger"/>
       </div>
       <span className={styles.clock}>
         {now ? now.toLocaleTimeString('en-IN', { hour12: false }) : '--:--:--'}
@@ -234,7 +236,7 @@ export default function OnboardDashboard() {
     <div className={styles.grid}>
       <section className={`${styles.card} ${styles.videoCard}`} id="camera">
         <div className={styles.cardHead}><div><span className={styles.eyebrow}>ROAD CAMERA</span><h2>Onboard view</h2></div><span className={styles.stream}><i /> {analysis?'ANALYSIS ACTIVE':'ANALYSIS OFF'}</span></div>
-        <LivePreview tracked onboard strip={strip} hidden={hidden} onObserved={onObserved}
+        <LivePreview tracked onboard emergency={events.find(openSOS)?'SOS · '+events.find(openSOS)?.delivery:undefined} strip={strip} hidden={hidden} onObserved={onObserved}
           onMonitor={value=>{
             if(!value) confirmations.current.reset();
             setMonitor(value);
@@ -286,7 +288,7 @@ export default function OnboardDashboard() {
           <div className={styles.healthRow}><span><ScanLine size={14}/> Road models</span><Status value={monitor?.mainError?'Error':!monitor||monitor.driver?'Idle':monitor.mainFresh && damageReading.count!==undefined?'Ready':'Unavailable'}/></div>
           <div className={styles.healthRow}><span><Eye size={14}/> Driver camera</span><Status value="Unavailable"/></div>
           <div className={styles.healthRow}><span><Volume2 size={14}/> Alert sound</span><Status value={monitor?.sound?'Ready':'Idle'}/></div>
-          <div className={styles.healthRow}><span><Siren size={14}/> SOS connection</span><Status value="Unavailable"/></div>
+          <div className={styles.healthRow}><span><Siren size={14}/> SOS connection</span><Status value={sosConnection}/></div>
           <details className={styles.debug}><summary>Cache and diagnostics <ChevronDown size={14} /></summary><p>IndexedDB events: {events.length} · AI latency: {stats?.samples?stats.mean.latency.toFixed(1)+' ms':'Unavailable'} · Memory: unavailable</p>
           <p>Offline page · {cacheState}</p>
           <p>Vehicles · {monitor?.mainError || (stats?stats.detectFps.toFixed(1)+' FPS':'Idle')}</p>
@@ -325,11 +327,7 @@ export default function OnboardDashboard() {
           <div className={styles.detector}><span>Not monitoring</span><Status value="Unavailable"/></div>
           <p className={styles.note}>{driver.reason} Monitoring is an aid and cannot replace rest.</p>
         </section>
-        <section className={styles.card} id="sos-status">
-          <div className={styles.cardHead}><div><span className={styles.eyebrow}>EMERGENCY</span><h2>SOS status</h2></div><Siren size={18}/></div>
-          <Status value="Unavailable"/>
-          <p className={styles.note}>{sos.reason} No SOS can be sent from this panel.</p>
-        </section>
+        <SOSControls onConnection={setSosConnection} busId={busId} route={route} gps={gps} onEvent={e=>setEvents(old=>[e,...old.filter(x=>x.id!==e.id)])}/>
       </aside>
     </div>
 

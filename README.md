@@ -92,3 +92,7 @@ CI runs an isolated COCO baseline and then `backend/live_hazard_browser.py` on t
 
 ### Roadside garbage screening
 Grounding DINO's road prompts include piles of roadside garbage, scattered litter, discarded waste heaps and overflowing roadside garbage. Results are explicitly labeled `possible garbage` (review required). They use existing sampled live and offline hazard lanes, live object filter, generic event/GPS/export pipeline and fleet alerts. No new checkpoint is needed; enable Extended hazard screening with the Road camera. Garbage bins alone are not a garbage event. Accuracy on actual litter footage has not been measured; small litter, darkness and motion blur can cause misses. The unit and scripted browser tests check class mapping/deduplication and UI wiring, not model accuracy.
+
+## Phase 3 SOS
+
+See [PHASE-3.md](PHASE-3.md) for SOS setup, validation, delivery semantics and operational limits. The fleet service owns emergency records; the public bus API never publishes them.

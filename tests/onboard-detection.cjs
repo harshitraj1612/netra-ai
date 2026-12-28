@@ -48,7 +48,7 @@ async function main(){
     assert.equal(await p.locator('#events select[aria-label^=Status]').count(),1);
     await p.locator('#surroundings summary').first().click();
     await p.getByText(/1.00000, 1.00000/).first().waitFor();
-    assert(await p.getByLabel('SOS unavailable').isDisabled());
+    assert(await p.getByLabel('Hold SOS for two seconds').isEnabled());
    }
    assert.deepEqual(connections.sort(),['extended','main','road']);
    await click('Stop detection');

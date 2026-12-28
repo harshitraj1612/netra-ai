@@ -34,6 +34,21 @@ async function layout(page) {
     const metrics = await page.evaluate(() => {
       const rect = sel => document.querySelector(sel).getBoundingClientRect();
       const problems = [];
+      // Compare painted geometry, accounting for the mobile scrolling viewport.
+      const paintedRect = el => {
+        const r=el.getBoundingClientRect();let a={left:r.left,right:r.right,top:r.top,bottom:r.bottom};
+        for(let p=el;p;p=p.parentElement){
+          const style=getComputedStyle(p);
+          if(style.position==='fixed')break;
+          if(p!==el && /(auto|scroll|hidden|clip)/.test(style.overflowY)){
+            const b=p.getBoundingClientRect();a.top=Math.max(a.top,b.top);a.bottom=Math.min(a.bottom,b.bottom);
+          }
+        }
+        return a;
+      };
+      const dock=document.querySelector('#sos-trigger');
+      if(innerWidth<768 && dock.getBoundingClientRect().top < document.querySelector('main').getBoundingClientRect().bottom)
+        problems.push(['SOS dock','covers scrolling controls']);
       const header = [...document.querySelectorAll('header > *')];
       const controls = [...document.querySelectorAll('header a,header button,header input,main button,select,summary,#garbage input')];
       const cards = [...document.querySelectorAll('main > div > aside > section,#camera,#garbage')];
@@ -45,8 +60,8 @@ async function layout(page) {
           if (el.matches('button,select,summary,header a') && a.height<48) problems.push([el.className,'small',a.height]);
           for (const other of group.slice(i+1)) {
             if(!other.checkVisibility() || el.contains(other) || other.contains(el)) continue;
-            const b = other.getBoundingClientRect();
-            if(Math.min(a.right,b.right)>Math.max(a.left,b.left)+1 && Math.min(a.bottom,b.bottom)>Math.max(a.top,b.top)+1)
+            const b = paintedRect(other),painted=paintedRect(el);
+            if(Math.min(painted.right,b.right)>Math.max(painted.left,b.left)+1 && Math.min(painted.bottom,b.bottom)>Math.max(painted.top,b.top)+1)
               problems.push([el.className,other.className,'overlap']);
           }
         }

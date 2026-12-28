@@ -1,3 +1,4 @@
+import {initSOS,sosRoutes} from './sos.mjs';
 import http from 'node:http';
 import {randomBytes,randomUUID,createHash,scryptSync,timingSafeEqual} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
@@ -9,6 +10,7 @@ const password=process.env.FLEET_ADMIN_PASSWORD||'';
 if(password.length<16||!process.env.PGPASSWORD)throw Error('Set FLEET_ADMIN_PASSWORD (16+ characters) and PGPASSWORD');
 const pool=new Pool({host:process.env.PGHOST||'postgres',database:process.env.PGDATABASE||'netra',user:process.env.PGUSER||'netra',password:process.env.PGPASSWORD,max:10});
 await pool.query(await readFile(new URL('./schema.sql',import.meta.url),'utf8'));
+await initSOS(pool);
 const salt=randomBytes(32),expected=scryptSync(password,salt,64);
 const hash=t=>createHash('sha256').update(t).digest('hex');
 const token=()=>randomBytes(32).toString('hex');
@@ -43,11 +45,13 @@ async function alert(id,d){const kind=text(d.kind,80);if(!kind)bad('Missing aler
  const severity=kind==='cattle'||kind==='possible driver phone use'?'warning':'review';
  await pool.query('INSERT INTO fleet_alerts(id,vehicle_id,kind,severity,score,track_id,camera,snapshot) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',[randomUUID(),id,kind,severity,score,Number.isInteger(track)?track:null,camera(d.camera),snapshot]);broadcast({type:'changed'});
 }
+const routeSOS=sosRoutes({pool,device,admin,body,send,broadcast,adminName});
 const server=http.createServer(async(req,res)=>{
  try{
   const url=new URL(req.url,'http://local'),p=url.pathname,m=req.method;
   if(p==='/fleet-api/health'&&m==='GET'){await pool.query('SELECT 1');return send(res,200,{status:'ok'})}
   if(!originOK(req))return send(res,403,{error:'Origin not allowed'});
+  if(await routeSOS(req,res,p,m))return;
   if(p.startsWith('/fleet-api/public-bus/')&&m==='GET'){const result=await handlePublicBus(url);return send(res,result.status,result.data,{'Cache-Control':'public, max-age=15, stale-while-revalidate=30'})}
   if(p==='/fleet-api/login'&&m==='POST'){
    if(!rate(req))return send(res,429,{error:'Too many login attempts; retry in one minute'});

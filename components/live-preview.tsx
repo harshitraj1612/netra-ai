@@ -16,8 +16,9 @@ const rounded=(v:number)=>Number.isFinite(v)?v.toFixed(1):'—';
 function adjustPixels(canvas:HTMLCanvasElement|OffscreenCanvas,gamma:number,whiteBalance:number){if(Math.abs(gamma-1)<.01&&Math.abs(whiteBalance)<.005)return;const ctx=canvas.getContext('2d',{willReadFrequently:true}) as CanvasRenderingContext2D|OffscreenCanvasRenderingContext2D|null;if(!ctx)return;const image=ctx.getImageData(0,0,canvas.width,canvas.height),data=image.data,shift=whiteBalance*255,power=1/Math.max(.5,Math.min(2,gamma));for(let i=0;i<data.length;i+=4){data[i]=Math.max(0,Math.min(255,255*Math.pow(Math.max(0,Math.min(255,data[i]+shift))/255,power)));data[i+1]=Math.max(0,Math.min(255,255*Math.pow(data[i+1]/255,power)));data[i+2]=Math.max(0,Math.min(255,255*Math.pow(Math.max(0,Math.min(255,data[i+2]-shift))/255,power)))}ctx.putImageData(image,0,0)}
 function correctionFilter(correction:string,brightness:number,contrast:number,saturation:number,gamma:number,whiteBalance:number,autoBrightness:number,autoWhiteBalance:number){const p=correction==='Daylight'?[1.03,1.02,1.04,0]:correction==='Night'?[1.18,1.14,.88,0]:correction==='Rain or fog'?[1.06,1.12,.84,0]:correction==='Auto'?[autoBrightness,1.06,1,autoWhiteBalance]:correction==='Custom'?[brightness/100,contrast/100,saturation/100,whiteBalance/200]:[1,1,1,0];return correction==='Off'?'none':`brightness(${p[0]*(correction==='Custom'?1/gamma:1)}) contrast(${p[1]}) saturate(${p[2]})${p[3]!==0?` sepia(${Math.min(.35,Math.abs(p[3]))}) hue-rotate(${p[3]>0?-12:12}deg)`:''}`}
 export default function LivePreview({
- strip, hidden=[], onMonitor, onObserved, onStream, onDetections, onStats, onCamera, onAnalysisChange, tracked=false, onboard=false
+ emergency, strip, hidden=[], onMonitor, onObserved, onStream, onDetections, onStats, onCamera, onAnalysisChange, tracked=false, onboard=false
 }:{
+ emergency?:string;
  strip?:React.ReactNode;
  hidden?:string[];
  onMonitor?:(m:Monitor|null)=>void;
@@ -209,7 +210,7 @@ export default function LivePreview({
  {!emptyPreview && <div className="a-cardhead live-heading"><h2>Real-time object preview</h2><span role="status">{message}</span></div>}
  <div className="live-workspace-grid">
  <div className="live-primary">
-  {driverAlert&&running&&<div className="fleet-driver-alert" role="status">{driverAlert}</div>}
+  {(emergency||(driverAlert&&running))&&<div className="fleet-driver-alert" role="status">{emergency||driverAlert}</div>}
 
   <div ref={stage} className={'fleet-video-grid '+(mode==='side'?'side':'')}><div className="live-stage" style={{cursor:zoneDrawing?'crosshair':undefined}} onPointerDown={e=>{if(!zoneDrawing)return;const r=(video.current ?? e.currentTarget).getBoundingClientRect(),p={x:Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),y:Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))};zoneStart.current=p;setZoneDraft({x:p.x,y:p.y,w:0,h:0});e.currentTarget.setPointerCapture(e.pointerId)}} onPointerMove={e=>{if(!zoneStart.current)return;const r=(video.current ?? e.currentTarget).getBoundingClientRect(),p={x:Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),y:Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))},s=zoneStart.current;setZoneDraft({x:Math.min(s.x,p.x),y:Math.min(s.y,p.y),w:Math.abs(s.x-p.x),h:Math.abs(s.y-p.y)})}} onPointerUp={e=>{const z=zoneDraft;if(zoneStart.current&&z&&z.w>.015&&z.h>.015)setZones(old=>[...old,{...z,name:'Zone '+(old.length+1)}].slice(0,12));zoneStart.current=null;setZoneDraft(null);setZoneDrawing(false);if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId)}}><video ref={video} className={!source?"live-video-empty":""} style={{filter:videoFilter}} autoPlay muted playsInline controls={!emptyPreview} loop/><canvas ref={overlay} aria-hidden="true"/>
   {emptyPreview && <div className="onboard-empty" role="status">
