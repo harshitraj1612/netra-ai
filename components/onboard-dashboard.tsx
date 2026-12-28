@@ -15,6 +15,7 @@ const trafficClasses=detectors[0].classes;
 const distanceM=(a:{latitude:number|null;longitude:number|null},b:{latitude:number;longitude:number})=>{if(a.latitude===null||a.longitude===null)return Infinity;const rad=Math.PI/180,lat=(a.latitude+b.latitude)/2*rad;return Math.hypot((a.latitude-b.latitude)*111320,(a.longitude-b.longitude)*111320*Math.cos(lat))};
 
 type Health = 'Error' | 'Unavailable' | 'Idle' | 'Ready';
+type DeviceMetrics = { heapUsed:number|null; heapLimit:number|null; deviceMemory:number|null; storageUsed:number|null; storageQuota:number|null; cacheCount:number|null; longTasks:number|null; sampledAt:number|null };
 
 function Status({ value }: { value: Health }) {
   return <span className={`${styles.status} ${value === 'Ready' ? styles.good : value === 'Unavailable' || value === 'Error' ? styles.warn : ''}`}><i aria-hidden="true" />{value}</span>;
@@ -36,6 +37,7 @@ export default function OnboardDashboard() {
   const [gpsTrail,setGpsTrail]=useState<{latitude:number;longitude:number;at:number}[]>([]);
   const trafficRef=useRef<number|null>(null),roadRef=useRef<{pothole:number;crack:number}|null>(null);
   const [cacheState,setCacheState]=useState('Checking');
+  const [deviceMetrics,setDeviceMetrics]=useState<DeviceMetrics>({heapUsed:null,heapLimit:null,deviceMemory:null,storageUsed:null,storageQuota:null,cacheCount:null,longTasks:null,sampledAt:null});
   const [sosConnection,setSosConnection]=useState<Health>('Unavailable');
   const [cameraRole,setCameraRole]=useState<'Road'|'Driver'>('Road');
   const [driverHealth,setDriverHealth]=useState<Health>('Idle');
@@ -60,6 +62,20 @@ export default function OnboardDashboard() {
   useEffect(()=>{let alive=true;readEvents().then(v=>{if(alive){setEvents(v);setDbReady(true)}}).catch(()=>{setDbReady(false);setStorageError('Offline storage unavailable. Close older NETRA tabs and reload.')});return()=>{alive=false}},[]);
   useEffect(()=>{const update=()=>setNetworkOnline(navigator.onLine);update();window.addEventListener('online',update);window.addEventListener('offline',update);return()=>{window.removeEventListener('online',update);window.removeEventListener('offline',update)}},[]);
   useEffect(()=>{try{const s=localStorage.getItem('netra-onboard-dedupe-v1');if(s){const v=JSON.parse(s);if(Number.isFinite(v.distance))setMergeDistance(Math.min(100,Math.max(1,v.distance)));if(Number.isFinite(v.minutes))setMergeMinutes(Math.min(120,Math.max(1,v.minutes)))}}catch{}},[]);
+  useEffect(()=>{
+    let alive=true, longTasks=0;
+    const observer=typeof PerformanceObserver!=='undefined'&&PerformanceObserver.supportedEntryTypes?.includes('longtask')?new PerformanceObserver(list=>{longTasks+=list.getEntries().length}):null;
+    try{observer?.observe({type:'longtask',buffered:true})}catch{}
+    const sample=async()=>{
+      const performanceMemory=(performance as Performance&{memory?:{usedJSHeapSize:number;jsHeapSizeLimit:number}}).memory;
+      let storageUsed:number|null=null,storageQuota:number|null=null,cacheCount:number|null=null;
+      try{const estimate=await navigator.storage?.estimate();storageUsed=typeof estimate?.usage==='number'?estimate.usage:null;storageQuota=typeof estimate?.quota==='number'?estimate.quota:null}catch{}
+      try{cacheCount='caches'in window?(await caches.keys()).length:null}catch{}
+      if(alive)setDeviceMetrics({heapUsed:performanceMemory?.usedJSHeapSize??null,heapLimit:performanceMemory?.jsHeapSizeLimit??null,deviceMemory:(navigator as Navigator&{deviceMemory?:number}).deviceMemory??null,storageUsed,storageQuota,cacheCount,longTasks,sampledAt:Date.now()});
+    };
+    void sample();const id=window.setInterval(()=>void sample(),10000);
+    return()=>{alive=false;window.clearInterval(id);observer?.disconnect()};
+  },[]);
   useEffect(()=>{try{localStorage.setItem('netra-onboard-dedupe-v1',JSON.stringify({distance:mergeDistance,minutes:mergeMinutes}))}catch{}},[mergeDistance,mergeMinutes]);
   useEffect(()=>{const id=window.setInterval(()=>{setTrafficHistory(old=>[...old.slice(-59),trafficRef.current]);setRoadHistory(old=>[...old.slice(-59),roadRef.current])},1000);return()=>window.clearInterval(id)},[]);
   useEffect(()=>{if(!gpsOn)return;setGpsTrail([]); if(!navigator.geolocation){setGpsMessage('GPS unavailable in this browser');return}const id=navigator.geolocation.watchPosition(p=>{const at=Date.now(),point={latitude:p.coords.latitude,longitude:p.coords.longitude,at};setGps({latitude:p.coords.latitude,longitude:p.coords.longitude,accuracy:p.coords.accuracy,speed:p.coords.speed,heading:p.coords.heading,at});setGpsMessage('GPS connected')},e=>{setGps(null);setGpsMessage(e.code===1?'Location permission denied':e.code===2?'GPS signal unavailable':'GPS timed out')},{enableHighAccuracy:true,maximumAge:5000,timeout:15000});return()=>{navigator.geolocation.clearWatch(id);setGps(null);setGpsTrail([])}},[gpsOn]);
@@ -339,7 +355,17 @@ export default function OnboardDashboard() {
         <div className={styles.healthRow}><span><Siren size={14}/> SOS connection</span><Status value={sosConnection}/></div>
         <div className={styles.featureHealthHead}>Feature readiness</div>
         <div className={styles.featureHealth}>{features.map(f=>{const r=reading(f,monitor);const value:Health=f.id==='driver'?driverHealth:f.id==='sos'?sosConnection:r.state==='Detected'||r.state==='Watching'?'Ready':r.state==='Off'?'Idle':r.state==='Error'?'Error':'Unavailable';return <div key={f.id}><span>{f.name}</span><Status value={value}/></div>})}</div>
-        <details className={styles.debug}><summary>Cache and diagnostics <ChevronDown size={14} /></summary><p>IndexedDB events: {events.length} · AI latency: {stats?.samples?stats.mean.latency.toFixed(1)+' ms':'Unavailable'} · Memory: unavailable</p>
+        <div className={styles.featureHealthHead}>Device telemetry <small>{deviceMetrics.sampledAt?`Updated ${new Date(deviceMetrics.sampledAt).toLocaleTimeString()}`:'Sampling…'}</small></div>
+        <div className={styles.telemetryGrid}>
+          <div><span>Browser memory</span><strong>{deviceMetrics.heapUsed===null?'Unavailable':`${(deviceMetrics.heapUsed/1024/1024).toFixed(0)} MB`}</strong><small>{deviceMetrics.heapLimit===null?'Heap usage not exposed':`of ${(deviceMetrics.heapLimit/1024/1024).toFixed(0)} MB JS heap limit`}</small></div>
+          <div><span>Approx. device RAM</span><strong>{deviceMetrics.deviceMemory===null?'Unavailable':`~${deviceMetrics.deviceMemory} GB`}</strong><small>Browser-reported estimate</small></div>
+          <div><span>Site storage</span><strong>{deviceMetrics.storageUsed===null?'Unavailable':`${(deviceMetrics.storageUsed/1024/1024).toFixed(1)} MB`}</strong><small>{deviceMetrics.storageQuota===null?'Usage estimate unavailable':`of ${(deviceMetrics.storageQuota/1024/1024).toFixed(0)} MB origin quota`}</small></div>
+          <div><span>Offline cache entries</span><strong>{deviceMetrics.cacheCount===null?'Unavailable':deviceMetrics.cacheCount}</strong><small>Cache Storage buckets</small></div>
+          <div><span>Main-thread stalls</span><strong>{deviceMetrics.longTasks===null?'Unavailable':deviceMetrics.longTasks}</strong><small>{deviceMetrics.longTasks===null?'Long-task API unavailable':'Tasks over 50 ms this session'}</small></div>
+          <div><span>CPU utilization</span><strong>Unavailable</strong><small>Browser does not expose system CPU load</small></div>
+          <div><span>CPU temperature</span><strong>Unavailable</strong><small>Not exposed by browser security APIs</small></div>
+        </div>
+        <details className={styles.debug}><summary>Cache and diagnostics <ChevronDown size={14} /></summary><p>IndexedDB events: {events.length} · AI latency: {stats?.samples?stats.mean.latency.toFixed(1)+' ms':'Unavailable'} · JS heap: {deviceMetrics.heapUsed===null?'Unavailable':`${(deviceMetrics.heapUsed/1024/1024).toFixed(0)} MB`}</p>
         <p>Offline page · {cacheState}</p>
         <p>Vehicles · {monitor?.mainError || (stats?stats.detectFps.toFixed(1)+' FPS':'Idle')}</p>
         {[monitor?.road,monitor?.extended].map((s,i)=><p key={i}>{i?'Extended screening':'Road damage'} · {s?s.status+' · '+s.fps.toFixed(1)+' FPS':'Idle'}</p>)}</details>
