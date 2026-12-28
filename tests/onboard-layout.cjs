@@ -25,7 +25,7 @@ async function openMenu(page) {
   const dialog = page.getByRole('dialog');
   await dialog.evaluate(e => Promise.all(e.getAnimations().map(a=>a.finished)));
   assert.equal((await dialog.boundingBox()).x,0);
-  assert.equal(await dialog.getByRole('link').count(),11);
+  assert.equal(await dialog.getByRole('link').count(),9);
   assert(await button(page,'Close feature menu').evaluate(e=>e===document.activeElement));
 }
 async function layout(page) {
@@ -140,21 +140,30 @@ async function navigation(page,width,height) {
   await page.waitForFunction(()=>document.querySelector('#detection-settings').open);
   assert((await details.boundingBox()).y>=-1);
   await details.locator(':scope > summary').click();
-  for(const [name,heading] of [['Public bus tracker',null],['Command Center','Command Center login'],['Full analysis workspace','New Analysis']]) {
+  for(const [name,heading] of [['Public bus tracker',null]]) {
     await openMenu(page);
     await link(dialog,name).click();
     if (heading) await page.getByRole('heading',{name:heading,exact:true}).waitFor();
     else {
       await page.waitForURL('**/bus/');
       await page.getByRole('heading',{name:'Public bus tracker',exact:true}).waitFor();
-      await link(page,'Analysis workspace').waitFor();
+      await link(page,'Return home to NETRA Onboard Unit').waitFor();
+      const fill=await page.locator('.bus-layout').evaluate(el=>({width:el.getBoundingClientRect().width,expected:el.parentElement.clientWidth-parseFloat(getComputedStyle(el.parentElement).paddingLeft)-parseFloat(getComputedStyle(el.parentElement).paddingRight)}));
+      assert(Math.abs(fill.width-fill.expected)<2,'bus layout should fill available browser width');
     }
-    await link(page,name==='Public bus tracker'?'Return to NETRA Onboard Unit':'Onboard Unit').click();
+    await link(page,'Return home to NETRA Onboard Unit').click();
     await ready(page);
     assert.equal(new URL(page.url()).pathname,'/onboard/');
     assert.equal(await dialog.count(),0);
   }
   await link(page.locator('header'),'Command Center').click();
+  await page.getByRole('heading',{name:'Command Center login',exact:true}).waitFor();
+  await link(page,'Home · Onboard Unit').click();
+  await ready(page);
+  assert.equal(new URL(page.url()).pathname,'/onboard/');
+  await page.goto(url);
+  await ready(page);
+  await page.getByRole('link',{name:'Command Center',exact:true}).click();
   await page.getByRole('heading',{name:'Command Center login',exact:true}).waitFor();
   assert.equal(new URL(page.url()).searchParams.get('tab'),'Command Center');
   await page.reload();

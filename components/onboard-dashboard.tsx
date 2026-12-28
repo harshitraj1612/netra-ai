@@ -363,8 +363,6 @@ export default function OnboardDashboard() {
           <a href="#map" onClick={closeMenu}><MapPin size={18}/> GPS and event map</a>
           <a href="#events" onClick={closeMenu}><Activity size={18}/> Event log</a>
           <a href="/bus/" onClick={closeMenu}><Bus size={18}/> Public bus tracker</a>
-          <a href="/?tab=command-center" onClick={closeMenu}><ShieldCheck size={18}/> Command Center</a>
-          <a href="/" onClick={closeMenu}><SlidersHorizontal size={18}/> Full analysis workspace</a>
         </div>
         <p className={styles.drawerFoot}>Live values appear only when a camera, GPS or authorized feed provides them.</p>
       </nav>
