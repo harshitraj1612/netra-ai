@@ -79,3 +79,179 @@
 .review-queue-list{display:grid;gap:8px;margin-top:12px}.review-queue-list article{display:grid;grid-template-columns:minmax(0,1fr) minmax(160px,220px) 40px;align-items:center;gap:12px;padding:12px;border-radius:8px;background:#20262D}.review-queue-list article>div{display:grid;gap:5px;min-width:0}.review-queue-list article small{color:var(--netra-muted);font-size:11px;overflow-wrap:anywhere}.review-queue-list article label{display:grid;gap:5px;color:var(--netra-muted);font-size:11px}.review-queue-list select{width:100%;min-height:40px;padding:8px 10px;border:1px solid #343D47;border-radius:8px;background:#0F1216;color:var(--netra-text)}
 @media(max-width:760px){.review-queue-list article{grid-template-columns:minmax(0,1fr) 40px}.review-queue-list article label{grid-column:1/-1;grid-row:2}.review-queue-list article button{grid-column:2;grid-row:1}}
 .bus-workspace{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:8px 12px;border:1px solid var(--bus-line);border-radius:8px;color:var(--bus-muted);font-size:12px;font-weight:600;text-decoration:none;white-space:nowrap}.bus-workspace:hover,.bus-workspace:focus-visible{color:var(--bus-accent);border-color:var(--bus-accent);outline:none}
+
+/* =====================================================================
+   Cinematic Obsidian Black & Physics Glass Layer
+   Preserves layout, readability, and all existing interactive behavior.
+   ===================================================================== */
+html, body {
+  background: #020407 !important;
+  color: #f1f5f9;
+}
+.netra-app-layer {
+  position: relative;
+  z-index: 1;
+  min-height: 100vh;
+}
+
+.analysis-shell {
+  --netra-bg: transparent;
+  --netra-panel: rgba(6, 9, 14, 0.72);
+  --netra-line: rgba(148, 163, 184, 0.14);
+  --netra-accent: #2dd4bf;
+  --netra-text: #f1f5f9;
+  --netra-muted: #94a3b8;
+  background: transparent !important;
+}
+.analysis-main {
+  background: transparent !important;
+}
+.analysis-nav {
+  background: rgba(3, 5, 9, 0.82) !important;
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  border-right: 1px solid rgba(148, 163, 184, 0.12) !important;
+}
+.analysis-top {
+  background: rgba(3, 5, 9, 0.74) !important;
+  backdrop-filter: blur(16px) saturate(135%);
+  -webkit-backdrop-filter: blur(16px) saturate(135%);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.12) !important;
+}
+.analysis-shell .a-card,
+.analysis-shell .live-primary,
+.analysis-shell .live-side-card,
+.analysis-shell .a-step,
+.analysis-shell .o-metric,
+.analysis-shell .o-coordination,
+.analysis-shell .a-workflow-actions,
+.analysis-shell .a-job-meta,
+.analysis-shell .a-history-item,
+.analysis-shell .a-eventlist button,
+.analysis-shell .a-drop {
+  background: rgba(6, 9, 14, 0.72) !important;
+  backdrop-filter: blur(16px) saturate(135%);
+  -webkit-backdrop-filter: blur(16px) saturate(135%);
+  border: 1px solid rgba(148, 163, 184, 0.14) !important;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.05) !important;
+  transition: border-color 0.24s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.24s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.24s ease;
+}
+.analysis-shell .a-card:hover,
+.analysis-shell .o-metric:hover,
+.analysis-shell .a-step:hover,
+.analysis-shell .a-history-item:hover {
+  border-color: rgba(45, 212, 191, 0.3) !important;
+  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.65), 0 0 24px rgba(45, 212, 191, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+}
+.analysis-shell .a-btn {
+  background: rgba(15, 23, 35, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+}
+.analysis-shell .a-btn:hover:not(:disabled) {
+  border-color: rgba(45, 212, 191, 0.45);
+  background: rgba(20, 32, 46, 0.88);
+  box-shadow: 0 0 18px rgba(45, 212, 191, 0.14);
+}
+.analysis-shell .a-btn.primary {
+  background: linear-gradient(135deg, #2dd4bf, #38bdf8);
+  color: #020407;
+  border: 0;
+  font-weight: 700;
+  box-shadow: 0 0 22px rgba(45, 212, 191, 0.28);
+}
+.analysis-shell .a-btn.primary:hover:not(:disabled) {
+  background: linear-gradient(135deg, #5eead4, #7dd3fc);
+  box-shadow: 0 0 28px rgba(56, 189, 248, 0.38);
+}
+.analysis-shell .live-stage,
+.analysis-shell .fleet-remote-stage {
+  background: #010204;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  box-shadow: inset 0 0 40px rgba(0, 0, 0, 0.7);
+}
+.analysis-shell .a-fields input,
+.analysis-shell .a-fields select,
+.analysis-shell .o-filters input,
+.analysis-shell .o-filters select,
+.analysis-shell .o-coordination select,
+.analysis-shell .live-size select,
+.analysis-shell .live-size input,
+.analysis-shell .fleet-login input {
+  background: rgba(2, 5, 10, 0.82) !important;
+  border-color: rgba(148, 163, 184, 0.18) !important;
+}
+.analysis-nav button.current {
+  background: linear-gradient(90deg, rgba(45, 212, 191, 0.16), rgba(56, 189, 248, 0.04)) !important;
+  color: #5eead4 !important;
+  border-left: 2px solid #2dd4bf !important;
+  box-shadow: inset 0 0 18px rgba(45, 212, 191, 0.08);
+}
+.analysis-shell .a-connection i {
+  box-shadow: 0 0 10px currentColor;
+}
+
+/* Public Bus Tracker — Obsidian Black Glass */
+.bus-page {
+  --bus-bg: transparent;
+  --bus-panel: rgba(6, 9, 14, 0.74);
+  --bus-text: #f1f5f9;
+  --bus-muted: #94a3b8;
+  --bus-accent: #2dd4bf;
+  --bus-line: rgba(148, 163, 184, 0.14);
+  background: transparent !important;
+}
+.bus-card,
+.bus-statusline {
+  background: rgba(6, 9, 14, 0.74) !important;
+  backdrop-filter: blur(16px) saturate(135%);
+  -webkit-backdrop-filter: blur(16px) saturate(135%);
+  border: 1px solid rgba(148, 163, 184, 0.14) !important;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  transition: border-color 0.24s ease, box-shadow 0.24s ease;
+}
+.bus-card:hover {
+  border-color: rgba(45, 212, 191, 0.28) !important;
+  box-shadow: 0 16px 42px rgba(0, 0, 0, 0.65), 0 0 22px rgba(45, 212, 191, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+.bus-map-wrap,
+.bus-map-empty {
+  background: rgba(2, 4, 8, 0.85) !important;
+  border: 1px solid rgba(148, 163, 184, 0.12);
+}
+.bus-control,
+.bus-secondary {
+  background: rgba(15, 23, 35, 0.78) !important;
+  border: 1px solid rgba(148, 163, 184, 0.16) !important;
+}
+.bus-control:hover,
+.bus-secondary:hover {
+  border-color: rgba(45, 212, 191, 0.4) !important;
+}
+.bus-search-row > input,
+.bus-search-row label input {
+  background: rgba(2, 5, 10, 0.84) !important;
+  border-color: rgba(148, 163, 184, 0.18) !important;
+}
+.bus-primary {
+  background: linear-gradient(135deg, #2dd4bf, #38bdf8) !important;
+  color: #020407 !important;
+  box-shadow: 0 0 20px rgba(45, 212, 191, 0.25);
+}
+.bus-dot {
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.55);
+}
+.bus-dot.is-live {
+  box-shadow: 0 0 10px rgba(34, 197, 94, 0.8);
+}
+
+/* Admin Cleanup Page */
+.admin-cleanup-page {
+  background: transparent !important;
+}
+.admin-card {
+  background: rgba(6, 9, 14, 0.76) !important;
+  backdrop-filter: blur(16px) saturate(135%);
+  -webkit-backdrop-filter: blur(16px) saturate(135%);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+}
