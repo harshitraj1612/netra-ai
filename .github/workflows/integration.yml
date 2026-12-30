@@ -1,0 +1,88 @@
+name: Netra real analysis integration
+on:
+  push:
+    branches: [real-analysis, main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: netra-integration-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and start services without weights
+        run: docker compose up -d --build --wait
+      - name: GPS unit tests
+        run: docker compose exec -T backend python -m unittest -v test_gps test_road_damage test_hazard_screening test_live_hazards
+      - name: Missing-model upload and export smoke test
+        run: |
+          python -m pip install requests
+          sudo apt-get update && sudo apt-get install -y ffmpeg
+          python backend/smoke.py
+      - name: Browser upload, controls and downloads
+        run: |
+          python -m pip install playwright
+          python -m playwright install --with-deps chromium
+          python backend/browser_smoke.py
+      - name: Install base models using host network and verify inference
+        run: bash scripts/repair-models.sh --accept-yolo-license --road-damage
+      - name: Install and verify extended hazard model on CPU
+        run: bash scripts/install-hazards.sh
+      - name: Real traffic clip (CC0)
+        run: |
+          curl -fL --retry 3 --user-agent "NetraAIIntegration/1.0 (public CC0 smoke test; github.com/harshitraj1612/netra-ai)" 'https://commons.wikimedia.org/wiki/Special:FilePath/Kochi_traffic_20260903_182015.webm' -o /tmp/traffic.webm
+          ffmpeg -y -loglevel error -i /tmp/traffic.webm -t 8 -vf scale=640:-2 -an -c:v libx264 -pix_fmt yuv420p /tmp/traffic.mp4
+          python backend/smoke.py --video /tmp/traffic.mp4 --expect-coco
+      - name: Live WebSocket throughput on real traffic frames
+        run: |
+          python -m pip install opencv-python-headless websockets numpy
+          python backend/live_smoke.py /tmp/traffic.mp4
+          python backend/live_tracking_smoke.py /tmp/traffic.mp4
+      - name: Browser live preview and measured baseline comparison
+        run: |
+          python backend/live_browser_smoke.py /tmp/traffic.mp4
+          python backend/live_hazard_ui_smoke.py /tmp/traffic.mp4
+          python backend/live_hazard_browser.py /tmp/traffic.mp4
+      - name: Cattle clip and event snapshot (CC0)
+        run: |
+          curl -fL --retry 3 --user-agent "NetraAIIntegration/1.0 (public CC0 smoke test; github.com/harshitraj1612/netra-ai)" 'https://commons.wikimedia.org/wiki/Special:FilePath/Cow_in_Cantabria.webm' -o /tmp/cattle.webm
+          ffmpeg -y -loglevel error -i /tmp/cattle.webm -t 8 -vf scale=640:-2 -an -c:v libx264 -pix_fmt yuv420p /tmp/cattle.mp4
+          python backend/smoke.py --video /tmp/cattle.mp4 --expect-cattle
+      - name: Check persistence across restart
+        run: |
+          curl -fsS http://localhost:3000/api/jobs > /tmp/before.json
+          docker compose restart backend
+          for i in $(seq 1 30); do curl -fsS http://localhost:3000/api/health && break || sleep 2; done
+          curl -fsS http://localhost:3000/api/jobs > /tmp/after.json
+          python -c "import json; assert json.load(open('/tmp/before.json')) == json.load(open('/tmp/after.json')); print('PASS persistence')"
+      - name: Logs
+        if: always()
+        run: docker compose logs --tail 100
+      - name: Cleanup
+        if: always()
+        run: docker compose down -v
+  arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build native ARM64 backend and frontend
+        run: docker compose up -d --build --wait
+      - name: GPS and road decoding unit tests
+        run: docker compose exec -T backend python -m unittest -v test_gps test_road_damage test_hazard_screening test_live_hazards
+      - name: Verify downloadable models on ARM64
+        run: bash scripts/repair-models.sh --accept-yolo-license --road-damage
+      - name: Verify extended hazard inference on ARM64
+        run: bash scripts/install-hazards.sh
+      - name: Logs
+        if: always()
+        run: docker compose logs --tail 80
+      - name: Cleanup
+        if: always()
+        run: docker compose down -v

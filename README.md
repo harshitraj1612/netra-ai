@@ -1,195 +1,102 @@
-# Netra AI — Phase 1 demo
+# NETRA AI — Road and driver video intelligence
 
-An operations dashboard concept for bus-mounted road safety systems in India. **Every detection, bus position, route, camera state, timestamp, driver and event in this demo is sample data and is marked simulated.** No camera inference or device telemetry is implemented in Phase 1.
+Next.js frontend, FastAPI/OpenCV backend, persistent SQLite job queue and history, local model volume. The public GitHub Pages site is only a static frontend; a backend is required for real upload/inference.
 
-## Run locally
-
-Requirements: Node.js 20.9 or later and npm.
+## Start on a computer with Docker Desktop / Docker Compose
 
 ```bash
-npm install
-npm run dev
+git clone -b real-analysis https://github.com/harshitraj1612/netra-ai.git
+cd netra-ai
+docker compose up --build
 ```
 
-Open `http://localhost:3000`. The fleet map loads OpenStreetMap tiles and needs internet access. This workspace environment has Node.js but not npm, so the app could not be installed or built here.
+Open http://localhost:3000. The stack runs with no weights; it explicitly shows Model not installed and can test upload, preview, processing, exports and history. After reviewing [MODEL_SETUP.md](MODEL_SETUP.md), enable the base detectors using:
 
-## What is real / simulated / untested
-
-| Area | State |
-| --- | --- |
-| Dashboard UI, navigation, filters, event details, threshold inputs, sample export actions | Implemented locally; export actions are demo notifications, not generated files |
-| Map rendering | Real Leaflet map with OpenStreetMap tiles; all markers, routes and coordinates are simulated Bengaluru data |
-| Detection, confidence, severity, GPS, camera feeds, bus/device health, response actions, trends | Simulated fixtures only; no models or bus connectivity |
-| API and database | Documented contract and schema below; not wired to the UI |
-| Precision / recall, FPS, on-bus alert latency, weather performance | Untested; no measurement is claimed |
-
-## Planned delivery phases
-
-1. **UI and demo data (this deliverable):** responsive control room, sample video integration point, simulated map/events/fleet. No actual uploaded-video processing is included yet.
-2. **Road and driver models:** pothole, cattle, vehicle classes and drowsiness. Measure precision/recall by day, night and rain; benchmark frame rate and on-device alert latency.
-3. **Additional road models:** water coverage, drains/manholes, divider and boundary condition.
-4. **Edge pilot:** authenticated Jetson-class device, offline queue, one route field pilot, and measured acceptance report.
-
-## Architecture target
-
-Next.js / TypeScript / Tailwind / Leaflet frontend; FastAPI API and WebSockets; PostgreSQL + PostGIS; Redis for transient state and jobs; S3-compatible object storage for restricted event clips. Detection and alerting run at the edge. Store events, bounded clips and telemetry only. The demo currently ships only the frontend.
-
-## API v1 contract
-
-Base path `/api/v1`. JSON over HTTPS; device upload endpoints require mutual TLS or a per-device signed credential. WebSocket `/api/v1/ws/ops` is role-authorized and emits event, bus and device updates. Times are ISO-8601 with an explicit offset; persisted timestamps use `timestamptz`, and UI display uses Asia/Kolkata. Paginated list responses are `{items: [], next_cursor: null}`. All mutations append an audit entry.
-
-### Events
-
-| Method and path | Purpose |
-| --- | --- |
-| `GET /events?severity=&status=&route_id=&ward=&from=&to=&q=&cursor=` | Search and filter events |
-| `GET /events/{event_id}` | Full event including media refs, measurements and history |
-| `POST /events` | Edge-created event; `Idempotency-Key` required |
-| `PATCH /events/{event_id}` | Verify/reject, assign, update status or add note; role checked |
-| `GET /events/export?format=csv|pdf&...` | Generate authorized filtered export |
-| `POST /events/{event_id}/media` | Request signed upload URL for photo or clip |
-
-Example event payload:
-
-```json
-{
-  "event_id": "01JEXAMPLEULID0000000000000",
-  "type": "pothole",
-  "class": "pothole",
-  "severity": "high",
-  "confidence": 0.88,
-  "model_version": "pothole-0.1.0",
-  "captured_at": "2026-12-26T09:42:18+05:30",
-  "location": {"latitude": 12.9716, "longitude": 77.5946, "gps_accuracy_m": 8.0},
-  "measurements": {"estimated_depth_cm": 6.2, "depth_range_cm": [4.8, 8.1], "depth_percent": 62, "depth_source": "monocular_estimate", "lane_position": "left"},
-  "confirmation": {"frames_seen": 5, "frames_required": 3},
-  "bus_id": "bus-4821",
-  "route_id": "route-500d",
-  "status": "new",
-  "media": [{"kind": "clip", "duration_seconds": 10, "access": "restricted"}]
-}
+```bash
+docker compose exec backend python install_models.py --accept-yolo-license --face
 ```
 
-Depth values must be labelled estimated with a confidence range when inferred monocularly. Return `depth_cm: null` / `depth_source: "unknown"` when confidence is insufficient, particularly for water-filled holes. Critical cattle-in-lane and driver drowsiness over two seconds while moving may alert locally after multi-frame confirmation. Thresholds are versioned configuration, not hard-coded API rules.
+Alternatively, explicitly accept the model terms first and start with `NETRA_INSTALL_MODELS=1 docker compose up --build` (macOS/Linux shell). Custom weights must be trained separately. The model and data volumes survive restarts; do not use `down -v` unless you intend to delete them.
 
-### Telemetry and devices
+## How to use
 
-| Method and path | Purpose |
-| --- | --- |
-| `POST /telemetry/batches` | Device batch upload; idempotent on `(device_id, sequence)` |
-| `GET /telemetry?bus_id=&from=&to=` | Authorized telemetry query |
-| `POST /devices/{device_id}/heartbeat` | Health, camera status, GPS lock, software/model versions |
-| `GET /devices?health=` | Device health inventory |
+1. Choose New Analysis, drop one or more MP4/MOV/AVI/MKV videos up to 500 MiB each. Select Road or Driver, optional metadata and GPS. Browser-compatible originals preview immediately; fallback preview is a 20-second transcoded excerpt after upload. GPX needs exact video start date/time (UI local timezone converted to ISO UTC); CSV needs `seconds,lat,lon` columns, relative to video start.
+2. Upload each or Upload queued videos. Click Netra Analysis for a validated upload or all ready items. A single persistent background worker analyses queued jobs; progress and stage are polled, cancellation is cooperative.
+3. History contains the five newest analysis records. Older completed records move to a 24-hour undo window before permanent removal; active jobs are preserved. Select a completed job to play annotated MP4, seek from timeline/events, inspect model status, GPS map (only actual matched data), and download MP4/CSV/PDF.
+4. Models lists locally present checkpoints; load errors are reported per completed analysis.
 
-Telemetry point: `{device_id, sequence, captured_at, latitude, longitude, accuracy_m, speed_kph, heading_deg, camera_front, camera_cabin, edge_load_pct}`. Outbox records stay on-device without network and sync with stable event UUIDs and unique idempotency keys. Server duplicate responses return the original resource. Static hazards within 10 m are candidates for merge; after configurable repeated clean passes mark them `possibly_fixed`; cattle and traffic events expire quickly.
+## Tests and scope
 
-### Buses and routes
-
-| Method and path | Purpose |
-| --- | --- |
-| `GET /buses?route_id=&state=` | List fleet buses |
-| `POST /buses` | Register bus and devices (admin) |
-| `GET /buses/{bus_id}` | Bus, registration, current assignment and health |
-| `PATCH /buses/{bus_id}` | Update bus metadata/assignment (admin) |
-| `GET /routes` | List routes and shapes |
-| `POST /routes` | Create route and PostGIS line geometry (admin) |
-| `GET /routes/{route_id}` | Route, direction, stops and shape |
-| `PATCH /routes/{route_id}` | Update route (admin) |
-
-### Users, roles and settings
-
-| Method and path | Purpose |
-| --- | --- |
-| `POST /auth/session`, `DELETE /auth/session` | Session login/logout; MFA for privileged roles |
-| `GET /users`, `POST /users`, `PATCH /users/{user_id}` | Admin user management |
-| `GET /settings/thresholds`, `PATCH /settings/thresholds` | Read or version threshold configuration |
-| `GET /audit?actor=&resource=&from=` | Restricted immutable audit search |
-
-Roles: `admin` manages users/configuration; `control_room` reviews, verifies and assigns events; `maintenance` sees assigned repair details and updates progress/fixed; `viewer` has read-only aggregate and permitted event access. Driver safety media is separately restricted and audited.
-
-## PostgreSQL / PostGIS schema (core)
-
-Use UUIDs (ULID-compatible UUIDv7 recommended), `timestamptz`, PostGIS geography for WGS84 points, encrypted object storage references, and migrations for each change. Foreign keys and indexes below are the essential shape; production migrations should also add tenant scoping and retention partitioning.
-
-```sql
-CREATE EXTENSION IF NOT EXISTS postgis;
-CREATE TYPE app_role AS ENUM ('admin','control_room','maintenance','viewer');
-CREATE TYPE event_severity AS ENUM ('low','medium','high','critical');
-CREATE TYPE event_status AS ENUM ('new','verified','assigned','in_progress','fixed','false_alarm');
-CREATE TABLE users (
-  id uuid PRIMARY KEY, email text UNIQUE NOT NULL, display_name text NOT NULL,
-  role app_role NOT NULL, password_hash text, mfa_enabled boolean NOT NULL DEFAULT false,
-  active boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL DEFAULT now()
-);
-CREATE TABLE drivers (
-  id uuid PRIMARY KEY, employee_ref text UNIQUE, display_name text NOT NULL,
-  notice_ack_at timestamptz, consent_state text NOT NULL DEFAULT 'pending',
-  calibration jsonb NOT NULL DEFAULT '{}', active boolean NOT NULL DEFAULT true
-);
-CREATE TABLE routes (
-  id uuid PRIMARY KEY, route_number text NOT NULL, name text NOT NULL, direction text NOT NULL,
-  shape geometry(LineString,4326) NOT NULL, stops jsonb NOT NULL DEFAULT '[]', active boolean NOT NULL DEFAULT true
-);
-CREATE TABLE buses (
-  id uuid PRIMARY KEY, registration_number text UNIQUE NOT NULL, route_id uuid REFERENCES routes,
-  driver_id uuid REFERENCES drivers, assigned_at timestamptz, active boolean NOT NULL DEFAULT true
-);
-CREATE TABLE devices (
-  id uuid PRIMARY KEY, bus_id uuid NOT NULL REFERENCES buses, kind text NOT NULL,
-  credential_hash text NOT NULL, software_version text, model_versions jsonb NOT NULL DEFAULT '{}',
-  last_seen_at timestamptz, health jsonb NOT NULL DEFAULT '{}', revoked_at timestamptz
-);
-CREATE TABLE events (
-  id uuid PRIMARY KEY, device_id uuid REFERENCES devices, bus_id uuid REFERENCES buses,
-  route_id uuid REFERENCES routes, driver_id uuid REFERENCES drivers, type text NOT NULL,
-  class text NOT NULL, severity event_severity NOT NULL, confidence real NOT NULL CHECK(confidence BETWEEN 0 AND 1),
-  model_version text NOT NULL, captured_at timestamptz NOT NULL, location geography(Point,4326),
-  gps_accuracy_m real, road_name text, landmark text, ward text, speed_kph real, heading_deg real,
-  weather text, lighting text, measurements jsonb NOT NULL DEFAULT '{}', confirmation jsonb NOT NULL DEFAULT '{}',
-  status event_status NOT NULL DEFAULT 'new', assignee_id uuid REFERENCES users, notes text,
-  merge_key text, idempotency_key text NOT NULL UNIQUE, expires_at timestamptz,
-  created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
-);
-CREATE INDEX events_location_gix ON events USING gist(location);
-CREATE INDEX events_captured_idx ON events(captured_at DESC);
-CREATE INDEX events_status_severity_idx ON events(status,severity,captured_at DESC);
-CREATE INDEX events_route_idx ON events(route_id,captured_at DESC);
-CREATE INDEX events_merge_idx ON events(merge_key,captured_at DESC) WHERE merge_key IS NOT NULL;
-CREATE TABLE media (
-  id uuid PRIMARY KEY, event_id uuid NOT NULL REFERENCES events ON DELETE CASCADE,
-  kind text NOT NULL CHECK(kind IN ('photo','clip')), object_key text NOT NULL,
-  duration_seconds smallint, captured_at timestamptz NOT NULL, delete_after timestamptz NOT NULL,
-  privacy_class text NOT NULL, checksum text NOT NULL
-);
-CREATE TABLE event_history (
-  id bigserial PRIMARY KEY, event_id uuid NOT NULL REFERENCES events ON DELETE CASCADE,
-  actor_id uuid REFERENCES users, action text NOT NULL, from_status event_status,
-  to_status event_status, note text, created_at timestamptz NOT NULL DEFAULT now()
-);
-CREATE TABLE telemetry (
-  device_id uuid NOT NULL REFERENCES devices, sequence bigint NOT NULL, bus_id uuid NOT NULL REFERENCES buses,
-  captured_at timestamptz NOT NULL, location geography(Point,4326), accuracy_m real,
-  speed_kph real, heading_deg real, camera_front text, camera_cabin text, edge_load_pct real,
-  PRIMARY KEY(device_id,sequence)
-);
-CREATE INDEX telemetry_location_gix ON telemetry USING gist(location);
-CREATE INDEX telemetry_bus_time_idx ON telemetry(bus_id,captured_at DESC);
-CREATE TABLE threshold_versions (
-  id uuid PRIMARY KEY, version integer UNIQUE NOT NULL, values jsonb NOT NULL,
-  changed_by uuid REFERENCES users, created_at timestamptz NOT NULL DEFAULT now()
-);
-CREATE TABLE audit_log (
-  id bigserial PRIMARY KEY, actor_id uuid REFERENCES users, device_id uuid REFERENCES devices,
-  action text NOT NULL, resource_type text NOT NULL, resource_id text NOT NULL,
-  request_id text, detail jsonb NOT NULL DEFAULT '{}', created_at timestamptz NOT NULL DEFAULT now()
-);
-CREATE INDEX audit_resource_idx ON audit_log(resource_type,resource_id,created_at DESC);
+```bash
+docker compose exec backend python -m unittest -v test_gps
+python -m pip install requests
+python backend/smoke.py
+python backend/smoke.py --video /path/to/your/traffic.mp4 --expect-coco
 ```
 
-## Security and privacy implementation requirements
+Smoke script requires FFmpeg and validates API upload, invalid media rejection, queue, preview, annotated MP4, CSV and PDF, history and cancellation. The GitHub integration workflow also attempts a rights-cleared real traffic clip and checks history after restart. These are integration checks, not an accuracy benchmark. Check Actions for actual results. No validated accuracy numbers are claimed. See [model setup](MODEL_SETUP.md) for licences, required datasets, training and evaluation.
 
-TLS in transit and encrypted database/object storage; hashed passwords and device credentials; short-lived signed media URLs; role and purpose checks on every media request; immutable audit for access and changes; driver notice and consent before cabin monitoring; separate restricted driver media; configurable automatic deletion of clips/telemetry and deletion jobs with audit; blur faces and number plates before any public sharing. Complete a legal review against applicable Indian data protection law before a field pilot. Never expose raw cabin media in public exports.
+Current limitations: up to 5 sampled frames per second (all frames written; unsampled frames have no boxes), no tracking/deduplication across distinct objects of the same type, CPU inference may be slow, no audio in exported MP4, no physical pothole depth or road-length density calculation, unvalidated driver heuristics, no production authentication or multi-user isolation. This is a single-user local research prototype, not a certified safety system. No fabricated events or GPS.
 
-## Model and dataset licence gate
+The earlier simulated dashboard code remains in source history but is no longer rendered.
 
-No model weights or datasets are bundled. Before Phase 2, record the exact model, weights, training dataset and annotation licence, attribution and commercial-use terms in a third-party notices file. Export target is ONNX, with TensorRT where supported by the edge hardware. Validate all model and dataset licences before use.
+### Vehicle and location evidence
+Enter a bus registration number and route before selecting videos; these defaults are copied into each new queue item and can be edited before upload. Manual GPS is one known video-timed point (not a route and not verified); it is associated only within the same five-second tolerance as a GPS file. A GPS file replaces the manual point. Registration, route, GPS source and recording start are persisted and included in the PDF and event CSV. The header shows live Indian Standard Time; it is separate from the recording time.
+
+### One-command model repair (host)
+After reviewing MODEL_SETUP.md, finish current jobs and run `bash scripts/update-netra.sh --accept-yolo-license --road-damage`. This checks container health, installs base models with fallback network paths and the optional experimental third-party ONNX model, then records actual local inference status. It never deletes volumes. Native ARM64 CI checks the Apple Silicon Linux container architecture separately from x86_64.
+
+### Extended hazard model
+After base model setup, rebuild and run `bash scripts/install-hazards.sh` for local experimental Grounding DINO hazard screening. See MODEL_SETUP.md for limitations and model terms. The installer uses a pinned upstream revision, verifies actual inference on both camera types, and does not remove the persistent data volume.
+
+### Evidence control room
+Overview, Events, GPS Map, Fleet, Driver Safety and Analytics use `/api/overview` and real saved analyses, not live tracking or mock data. Statistics use the latest 100 completed jobs, with a maximum of 500 recent event rows; filters and CSV exports operate on this disclosed subset. Fleet registration is operator supplied, not independently verified. Missing GPS remains unavailable. Existing upload, model, history and report workflows are unchanged.
+
+### Live detection and profiling
+Open **Live Detection**, choose a camera or local video, and Start detection. Playback is a native video element; a separate canvas draws motion-smoothed boxes and retains short misses. One WebSocket frame is outstanding at a time; stale frames are skipped rather than queued. The worker performs JPEG encoding on supported browsers; YOLO11n is cached in the backend and uses 320/416 px by default. The server selects CUDA or native MPS if actually available and otherwise CPU. Linux Docker on Apple Silicon does not expose MPS. Run 640 px reference then 320 or 416 px against the same source to measure comparable FPS, capture, encoding, inference, transport residual, drawing, and end-to-end capture-to-overlay latency. Export JSON from the panel. The old upload-only analysis did not have live metrics; the 640 reference is not a historical baseline. Live preview includes COCO objects plus the installed road-damage and Grounding DINO specialist lanes; the menu labels experimental prompt classes, and a trained `netra-custom.pt` remains optional. Full offline analysis remains available. Live preview does not save video or events. Up to four live connections share one inference slot; stop heavy background analyses for representative measurements.
+
+Optional native Mac GPU: install Python 3.11, run `bash scripts/start-mps-live.sh` in one terminal, then in a second terminal run the displayed command to route only live WebSockets to host.docker.internal:8765. Native process binds loopback only; if Docker Desktop cannot reach it, revert to backend:8000. Verify the displayed device; MPS fallback may execute unsupported operations on CPU. This native path is optional and has not been tested on the user's Mac. The default Docker path is CPU. The CI live smoke test prints actual serial roundtrip timing for 640 and 320 on a real traffic clip, not browser playback FPS or Mac performance.
+
+The live browser test measures real video playback and capture-to-overlay decisions at both reference and fast sizes. Results older than 500 ms or from before a seek are suppressed rather than painted onto unrelated frames. FPS is a callback-based estimate where the browser does not support requestVideoFrameCallback. The downloadable comparison uses whole-session average frame rates after model warmup.
+
+## NETRA Fleet pilot
+Run `bash scripts/start-fleet.sh` on the host. It generates private random administrator/database credentials in .env.fleet on first use and starts the opt-in PostgreSQL + Node.js overlay alongside the existing services. The terminal prints the administrator password; do not share it. Command Center requires an HTTP-only session cookie, and each enrolled vehicle gets a unique token (stored hashed in PostgreSQL). Paste that token into the Onboard Unit on an authorized camera device. Start a camera, explicitly enable live sharing and optionally device GPS and alert snapshots. Open the Command Center on another browser or device; select an online vehicle for direct WebRTC video and separate candidate metadata. Stop sharing to end feeds. The current pilot supports up to four direct peers per device/viewer and up to four active AI sessions per Python inference process (one inference at a time; busy frames are dropped). WebRTC direct connections may fail across restricted NATs; no TURN or SFU is included. Video isn't recorded by the application unless the onboard operator starts local recording; optional alert snapshots are stored in PostgreSQL. Existing offline analysis and SQLite history remain separate and unchanged. Login protects fleet APIs, not the legacy offline-analysis API; keep the entire deployment private on Tailscale. This is a prototype, not a hardened production service: no multi-user RBAC, device token revocation UI, alert retention or encryption-at-rest policy yet. Do not use sensitive footage without authorization. All candidate alerts are human-review items, not automated safety decisions. The browser CI uses a synthetic camera solely to verify actual WebRTC media flow; it does not establish model accuracy.
+
+### Model comparison, training and GPU deployment
+Review model licenses before running `bash scripts/install-small.sh --accept-yolo-license`. For a local benchmark copy an authorized clip into the existing data volume (e.g. `docker compose cp /path/clip.mp4 backend:/data/benchmark.mp4`) then run `docker compose exec -T backend python benchmark_fleet.py --video /data/benchmark.mp4 --output /data/fleet-benchmark.json` and copy the report back with `docker compose cp backend:/data/fleet-benchmark.json ./fleet-benchmark.json`. Use `--data /data/dataset/data.yaml` only with independently labeled held-out test footage. Report precision, recall, mAP50 and mAP50-95; use a separate validation split to select confidence and NMS thresholds, and do not tune on test. Label actual road hazards and negatives with bounding boxes using CVAT or Label Studio, split by bus/route/date rather than adjacent frames, export YOLO format, and follow MODEL_SETUP.md to train specialist checkpoints. COCO phone-object presence is not proof of use. Use the existing live performance report for capture-to-overlay timings. Nano/Small local benchmarks are still required before choosing a model.
+On a Linux NVIDIA GPU host with a compatible driver and NVIDIA Container Toolkit, use `docker compose --env-file .env.fleet -f compose.yaml -f compose.fleet.yaml -f compose.cuda.yaml up -d --build --wait` to build CUDA 12.6 PyTorch and reserve a GPU; verify actual device in the live preview. This CUDA deployment option is not tested in CPU-only CI. The existing optional native Mac MPS process remains the alternative; Docker on macOS cannot access MPS. Use a GPU VM or dedicated host for FastAPI, Node, PostgreSQL and TURN/SFU if needed, not GitHub Pages/Vercel static export. Keep secrets server-side, TLS and access controls in place; a production deployment needs stronger isolation and security review.
+
+### Bus and route coordination
+Recorded Operations pages now offer bus-registration and route selectors. The `/api/overview?bus_id=...&route=...` endpoint filters jobs before computing summary totals, charts and the recent evidence window. Options come from existing job metadata (up to 2,000 distinct combinations); selecting a bus narrows route options. A new analysis carries selected metadata forward. GPS remains actual event-linked recorded coordinates, never invented. The original logo file remains in the repository; the sidebar and favicon use the new scalable cyan vector mark.
+
+### Public bus tracker and cleanup administration
+The public tracker is available at `/bus`. It accepts only authorized static GTFS and GTFS-Realtime feeds; empty or unavailable feeds produce an explicit no-data state. Configure `GTFS_STATIC_HOST_DIR` in `.env.fleet` to the host directory containing the authority's extracted `routes.txt`, `stops.txt`, `trips.txt`, and `stop_times.txt` files. Configure `GTFS_RT_VEHICLE_POSITIONS_URL`, `GTFS_RT_TRIP_UPDATES_URL`, and `GTFS_RT_ALERTS_URL` with official endpoints. Optional `GTFS_RT_API_KEY` stays in the server environment. The importer reloads static schedules at startup and hourly; realtime responses cache for 20 seconds. See [docs/bus-tracking.md](docs/bus-tracking.md) for feed and approval notes. No sample vehicle locations or schedules are bundled.
+
+The authenticated Command Center links to `/admin/cleanup`. It requires an active administrator session plus password re-confirmation, exact category/date previews, typing `CONFIRM`, a 24-hour undo for server data, and an audit record. Browser Cache Storage clears on the current device and rebuilds as needed; it cannot be restored by the server-side undo.
+
+### Clean live workspace and persistent overlay
+Live Detection and Onboard Unit use the charcoal/teal palette, Inter (with local browser font fallback), desktop video-first split, mobile single-column layout, settings and diagnostics drawers. The browser retains each local track through low-confidence results (default acquisition 0.50, retention 0.30) and brief misses (400 ms from first accepted miss). Stable IDs use ByteTrack where available and IoU association; geometry/score are smoothed. Last valid boxes stay visible during ordinary inference gaps; stale overlays are suppressed after two seconds without a current result, and a seek, source change, or disconnect resets tracks. Each video frame request is serial, busy responses are dropped, sequence mismatches are ignored, and resizing only happens when the displayed video geometry changes. The Command Center uses the same track smoothing; remote overlays are approximate because video and metadata travel separately. Held boxes are not sent as fresh alert evidence. `node --test tests/live-tracks.test.mjs` tests deterministic moving and stationary traces: each of 30 updates includes 9 missing/low-score results grouped in 6 dropout episodes under the old 0.40 single-threshold rule, and the new overlay retains the object through all 6 episodes. These are scripted detection traces, not measured accuracy on footage. `python backend/ui_stability_smoke.py` exercises actual browser canvas drawing with scripted detections and desktop/mobile responsive layout; the existing integration workflow tests real YOLO inference/video playback. New measurements must be collected on the user's device before claiming real-world FPS or flicker rates.
+
+### Complete pilot setup / repair
+After reviewing MODEL_SETUP.md, run `bash scripts/setup-all.sh --accept-model-licenses`. It starts Docker Desktop on macOS if needed, starts the combined fleet and legacy Compose services, checks the existing model files by running inference, installs missing downloadable base/road/Grounding DINO and official YOLO11 Small weights, verifies Nano and Small live inference with ByteTrack, and checks both HTTP APIs. No persistent volumes are deleted. It does not install unvalidated specialist checkpoints or enable native GPU by default. The administrator credentials are in `.env.fleet`; read them privately on your own host. Reanalyze old footage to use newly installed models. Actual accuracy and device performance still need measured footage. The optional native GPU script now preserves the fleet Compose configuration when switching the live upstream.
+
+### Independent live road hazards
+Road camera Live Detection and Onboard Unit enable separate pothole/crack ONNX and extended Grounding DINO streams by default. Both have one outstanding frame per lane; road requests at most 4/s and extended at most 0.4/s. The original COCO stream remains independent and can use native MPS; hazard streams use Docker CPU. Settings can disable either before starting detection. The Objects filter includes all hazard labels. Separate timings and latest sampled counts are shown in the side panel; road boxes are suppressed past 750 ms from capture and extended past 1200 ms. Late results are explicitly labeled sampled, not drawn on unrelated frames or sent as fresh alerts. CPU resource contention can still reduce throughput; measure with the same footage and toggles. No model accuracy claim or guaranteed FPS. Specialist uploaded-video analysis remains unchanged. Fleet hazard alerts are candidates; independent hazard snapshots are not captured from a later video frame. No new weight download if existing models are installed.
+
+### NETRA Onboard Unit
+Open [http://localhost:3000/onboard/](http://localhost:3000/onboard/) after starting the existing Compose stack. Enter the actual bus ID and route, choose **Camera** or **Play local video**, then start detection in the preview. Camera access is requested only after pressing Camera. GPS starts only after **Enable GPS**. Traffic counts and the 60-second trend use current real detector results. Location-tagged road-defect, animal and garbage candidate events are stored in browser IndexedDB and remain available after reload; status updates and CSV export use that same record. Candidate duplicates merge by class, radius and time window; guest settings save in local storage. The GPS map follows only browser-reported coordinates and displays stored event pins.
+
+The onboard page uses the repository's current Next.js/React app, FastAPI detector and Leaflet map setup. It does not introduce Vite, TensorFlow.js, Zustand, Recharts or a Google Maps key. Existing Leaflet/OpenStreetMap is used because there is no Google Maps key in this project. There is no server event-sync endpoint yet, so onboard events stay local and display as offline; no sync is claimed. Snapshot capture is disabled because this codebase has no verified face and number-plate redaction path. The currently installed road damage and prompt screening are experimental/model-dependent; trained garbage pile, overflowing bin, plastic litter and construction debris weights are not installed. Live map positions from other buses require the separately configured fleet service. Camera, GPS and an actual bus ID are needed to create mapped event records. Memory use and detector timing remain unavailable until the detector reports measurements.
+
+CI runs an isolated COCO baseline and then `backend/live_hazard_browser.py` on the same real traffic clip with hazards disabled/enabled. It reports actual video FPS, COCO FPS, mean capture-to-overlay decision latency and separate real hazard sample FPS/inference times. The positive UI test uses scripted pothole/crack/waterlogging replies only to check wiring; real hazard detection recall requires independent labeled footage.
+
+### Roadside garbage screening
+Grounding DINO's road prompts include piles of roadside garbage, scattered litter, discarded waste heaps and overflowing roadside garbage. Results are explicitly labeled `possible garbage` (review required). They use existing sampled live and offline hazard lanes, live object filter, generic event/GPS/export pipeline and fleet alerts. No new checkpoint is needed; enable Extended hazard screening with the Road camera. Garbage bins alone are not a garbage event. Accuracy on actual litter footage has not been measured; small litter, darkness and motion blur can cause misses. The unit and scripted browser tests check class mapping/deduplication and UI wiring, not model accuracy.
+
+## Phase 3 SOS
+
+See [PHASE-3.md](PHASE-3.md) for SOS setup, validation, delivery semantics and operational limits. The fleet service owns emergency records; the public bus API never publishes them.
+
+## Phase 4 Driver Watch
+
+See [PHASE-4.md](PHASE-4.md) for the separate driver camera, on-device MediaPipe face cues, alarm thresholds, privacy behavior, setup, and test coverage. Driver Watch keeps the road view independent and reports **Not monitoring** if it cannot see a face. Its threshold rules have only synthetic tests and have not been validated on bus footage; it is not a certified safety system.

@@ -1,0 +1,41 @@
+name: NETRA UI and overlay stability
+on:
+  push:
+    branches: [real-analysis]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: netra-ui-stability-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Moving and stationary track dropout tests
+        run: node --test tests/live-tracks.test.mjs
+      - name: Build and start website
+        run: docker compose up -d --build --wait
+      - name: Test desktop and mobile layout and continuous overlay drawing
+        run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg
+          python -m pip install playwright
+          python -m playwright install --with-deps chromium
+          python backend/ui_stability_smoke.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: netra-desktop-mobile-screenshots
+          path: ui-screenshots/
+          if-no-files-found: ignore
+      - name: Logs
+        if: always()
+        run: docker compose logs --tail 60
+      - name: Cleanup CI volumes
+        if: always()
+        run: docker compose down -v

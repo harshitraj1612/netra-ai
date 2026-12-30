@@ -1,0 +1,13 @@
+# Optional Linux NVIDIA host only; requires NVIDIA Container Toolkit.
+services:
+  backend:
+    build:
+      args:
+        NETRA_TORCH_INDEX: https://download.pytorch.org/whl/cu126
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
